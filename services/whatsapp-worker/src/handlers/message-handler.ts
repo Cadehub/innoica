@@ -72,21 +72,8 @@ export class WhatsAppMessageHandler {
     details: Record<string, unknown> = {}
   ): Promise<void> {
     try {
-      let resolvedWorkspaceId = workspaceId;
-      if (!resolvedWorkspaceId && agentId) {
-        const { data: agent } = await this.supabase
-          .from('agents')
-          .select('workspace_id')
-          .eq('id', agentId)
-          .single();
-        resolvedWorkspaceId = agent?.workspace_id;
-      }
-      if (!resolvedWorkspaceId) {
-        console.error(`[Message-Handler] Impossible de logger l'exécution: workspaceId introuvable pour agent=${agentId}`);
-        return;
-      }
       await this.supabase.rpc('worker_log_execution', {
-        p_workspace_id: resolvedWorkspaceId,
+        p_workspace_id: workspaceId || null,
         p_agent_id: agentId,
         p_level: 'error',
         p_event_type: eventType,
@@ -125,38 +112,6 @@ export class WhatsAppMessageHandler {
         error: err?.message || String(err),
         conversationId: payload.conversationId,
       });
-    }
-  }
-
-  private async dispatchAutomation(params: {
-    workspaceId: string;
-    agentId: string;
-    triggerType: string;
-    payload: Record<string, unknown>;
-    idempotencyKey?: string;
-  }): Promise<{ executionsCount: number; hasWaitingWorkflow: boolean }> {
-    try {
-      const res = await fetch(`${this.aiRuntimeEndpoint}/api/automation/dispatch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workspaceId: params.workspaceId,
-          agentId: params.agentId,
-          triggerType: params.triggerType,
-          payload: params.payload,
-          idempotencyKey: params.idempotencyKey,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      const executions = (data?.executions || []) as Array<{ status: string }>;
-      const hasWaitingWorkflow = executions.some((e) => e.status === 'waiting');
-      return {
-        executionsCount: Number(data?.executionsCount || 0),
-        hasWaitingWorkflow,
-      };
-    } catch (err) {
-      console.error('[Message-Handler] Erreur dispatch automation:', err);
-      return { executionsCount: 0, hasWaitingWorkflow: false };
     }
   }
 
@@ -230,28 +185,6 @@ export class WhatsAppMessageHandler {
 
     const textContent = this.extractMessageText(msg.message);
     if (textContent.trim()) {
-      // 1. Vérifier si ce message réveille un workflow en attente (wait_for_message) ou si un état d'attente est actif
-      try {
-        const checkRes = await fetch(`${this.aiRuntimeEndpoint}/api/automation/check-waiting`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            agentId,
-            senderPhone: contactPhoneNumber,
-            messageText: textContent,
-          }),
-        });
-        const checkData = (await checkRes.json().catch(() => ({}))) as Record<string, unknown>;
-        if (Number(checkData?.resumedCount || 0) > 0 || Boolean(checkData?.isWaiting)) {
-          if (this.presenceSender && destinationJid) {
-            this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
-          }
-          return;
-        }
-      } catch {
-        // Non-bloquant
-      }
-
       try {
         await this.handleIncomingTextMessage({
           agentId,
@@ -344,40 +277,18 @@ export class WhatsAppMessageHandler {
 
     const idempotencyKey = params.waMessageId ? `wa:${params.agentId}:${params.waMessageId}` : `msg:${messageId}`;
 
-    let handledByWaitingAutomation = false;
-    if (workspaceId) {
-      const autoRes = await this.dispatchAutomation({
-        workspaceId,
+    await this.dispatchToAiRuntime(
+      {
         agentId: params.agentId,
-        triggerType: 'wa_private_message_received',
-        payload: {
-          contact: { phone: params.contactPhoneNumber, name: params.pushName },
-          message: { text: params.textContent, id: params.waMessageId },
-          contactPhoneNumber: params.contactPhoneNumber,
-          conversationId,
-        },
-        idempotencyKey: `auto:${idempotencyKey}`,
-      });
-
-      if (autoRes.hasWaitingWorkflow || autoRes.executionsCount > 0) {
-        handledByWaitingAutomation = true;
-      }
-    }
-
-    if (!handledByWaitingAutomation) {
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: params.textContent,
-          incomingMessageType: 'text',
-          idempotencyKey,
-        },
-        workspaceId
-      );
-    }
+        conversationId,
+        contactPhoneNumber: params.contactPhoneNumber,
+        replyJid: params.rawJid,
+        incomingMessage: params.textContent,
+        incomingMessageType: 'text',
+        idempotencyKey,
+      },
+      workspaceId
+    );
   }
 
   private async handleIncomingImageMessage(params: {
@@ -434,26 +345,6 @@ export class WhatsAppMessageHandler {
     if (controlMode === 'human_takeover' || controlMode === 'paused') {
       console.info(`[Message-Handler] Conversation ${conversationId} en mode ${controlMode}. Image non traitée par l'IA.`);
       return;
-    }
-
-    // Vérifier si un état d'attente d'automatisation est actif (mutisme de l'IA conversationnelle)
-    try {
-      const checkRes = await fetch(`${this.aiRuntimeEndpoint}/api/automation/check-waiting`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          agentId: params.agentId,
-          senderPhone: params.contactPhoneNumber,
-          conversationId,
-        }),
-      });
-      const checkData = (await checkRes.json().catch(() => ({}))) as Record<string, unknown>;
-      if (Number(checkData?.resumedCount || 0) > 0 || Boolean(checkData?.isWaiting)) {
-        console.info(`[Message-Handler] Workflow en attente actif pour ${params.contactPhoneNumber}. IA muette sur photo.`);
-        return;
-      }
-    } catch {
-      // Non-bloquant
     }
 
     const idempotencyKey = params.waMessageId ? `wa:${params.agentId}:${params.waMessageId}` : `msg:${messageId}`;
@@ -650,26 +541,6 @@ export class WhatsAppMessageHandler {
     if (controlMode === 'human_takeover' || controlMode === 'paused') {
       console.info(`[Message-Handler] Conversation ${conversationId} en mode ${controlMode}. Audio non téléchargé.`);
       return;
-    }
-
-    // Vérifier si un état d'attente d'automatisation est actif (mutisme de l'IA conversationnelle)
-    try {
-      const checkRes = await fetch(`${this.aiRuntimeEndpoint}/api/automation/check-waiting`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          agentId: params.agentId,
-          senderPhone: params.contactPhoneNumber,
-          conversationId,
-        }),
-      });
-      const checkData = (await checkRes.json().catch(() => ({}))) as Record<string, unknown>;
-      if (Number(checkData?.resumedCount || 0) > 0 || Boolean(checkData?.isWaiting)) {
-        console.info(`[Message-Handler] Workflow en attente actif pour ${params.contactPhoneNumber}. IA muette sur audio.`);
-        return;
-      }
-    } catch {
-      // Non-bloquant
     }
 
     const idempotencyKey = params.waMessageId ? `wa:${params.agentId}:${params.waMessageId}` : `msg:${messageId}`;
@@ -919,19 +790,20 @@ export class WhatsAppMessageHandler {
     groupJid: string,
     msg: proto.IWebMessageInfo
   ): Promise<void> {
-    // 1. Vérifier si le groupe est explicitement activé pour cet agent
-    const { data: config } = await this.supabase
-      .from('whatsapp_group_configs')
-      .select('*')
-      .eq('agent_id', agentId)
-      .eq('group_jid', groupJid)
-      .eq('is_active', true)
-      .maybeSingle();
+      const { data: config, error: configErr } = await this.supabase.rpc('worker_get_group_config', {
+        p_agent_id: agentId,
+        p_group_jid: groupJid,
+        p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+      });
 
-    if (!config) {
-      // Aucun groupe non explicitement activé par l'utilisateur n'est surveillé
-      return;
-    }
+      if (configErr) {
+        console.warn(`[WA-Worker] Erreur worker_get_group_config pour groupe ${groupJid}:`, configErr.message);
+      }
+
+      if (!config) {
+        console.info(`[WA-Group] Groupe ${groupJid} non configuré ou inactif pour agent ${agentId}. Message ignoré.`);
+        return;
+      }
 
     const textContent = this.extractMessageText(msg.message);
     const mentions = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
@@ -991,20 +863,34 @@ export class WhatsAppMessageHandler {
             lower
           );
 
-        if (!isNoise) {
-          const hasQuestion = cleanText.includes('?') && cleanText.length >= 6;
-          const hasInterrogativePhrase =
-            /(?:est[- ]ce que|comment|pourquoi|o[uù] (?:est|sont|se trouve)|combien|qui peut|qui a|avez[- ]vous|quel|quelle|quels|quelles|savez[- ]vous|pouvez[- ]vous|y a[- ]t[- ]il|c['’]est quoi|qu['’]est[- ]ce)/i.test(
-              lower
-            );
-          const hasHelpRequest =
-            /(?:besoin d['’]aide|aidez[- ]moi|au secours|qui m['’]aide|assistance|urgent|renseignement|information svp|probl[èe]me)/i.test(
-              lower
-            );
+        // Salutations courantes (Bonjour, Bonsoir, Salut, Hello, etc.)
+        const isGreeting = /^(?:bonjour|bonsoir|salut|hello|hi|hey|coucou|good morning|good evening|bjr|bsr)(?:[\s,!.?].*)?$/i.test(cleanText);
 
-          if (hasQuestion || hasInterrogativePhrase || hasHelpRequest) {
+        // Détection si les consignes du groupe demandent explicitement les salutations ou de répondre à tout
+        const groupInstructions = (config.custom_instructions || '').toLowerCase();
+        const instructionsAllowGreetings = /(?:salutation|bonjour|accueil|accueillir|r[ée]pondre [àa] tout|tous les messages)/i.test(groupInstructions);
+        const wantsAllSubstantial = /(?:r[ée]pondre [àa] tout|tous les messages)/i.test(groupInstructions);
+
+        if (!isNoise) {
+          if (wantsAllSubstantial) {
             shouldRespond = true;
-            triggerType = 'wa_group_question_detected';
+            triggerType = isGreeting ? 'wa_group_greeting_detected' : 'wa_group_message_received';
+          } else {
+            const hasQuestion = cleanText.includes('?') && cleanText.length >= 6;
+            const hasInterrogativePhrase =
+              /(?:est[- ]ce que|comment|pourquoi|o[uù] (?:est|sont|se trouve)|combien|qui peut|qui a|avez[- ]vous|quel|quelle|quels|quelles|savez[- ]vous|pouvez[- ]vous|y a[- ]t[- ]il|c['’]est quoi|qu['’]est[- ]ce)/i.test(
+                lower
+              );
+            const hasHelpRequest =
+              /(?:besoin d['’]aide|aidez[- ]moi|au secours|qui m['’]aide|assistance|urgent|renseignement|information svp|probl[èe]me)/i.test(
+                lower
+              );
+            const hasGreeting = isGreeting && (instructionsAllowGreetings || cleanText.length <= 35);
+
+            if (hasQuestion || hasInterrogativePhrase || hasHelpRequest || hasGreeting) {
+              shouldRespond = true;
+              triggerType = hasGreeting ? 'wa_group_greeting_detected' : 'wa_group_question_detected';
+            }
           }
         }
       }
@@ -1012,70 +898,45 @@ export class WhatsAppMessageHandler {
 
     if (!shouldRespond) return;
 
-    // 4. Exécution : Vérifier d'abord les flux d'automatisation
-    let handledByWaitingAutomation = false;
+    // Réponse de l'IA conversationnelle dans le groupe
     try {
-      const autoRes = await this.dispatchAutomation({
-        workspaceId: config.workspace_id,
-        agentId,
-        triggerType,
-        payload: {
-          group: { jid: groupJid, name: config.group_name },
-          sender: { phone: participantPhone, jid: participantJid, pushName: msg.pushName },
-          message: { text: textContent, id: msg.key?.id },
-          contactPhoneNumber: participantPhone,
-        },
-        idempotencyKey: `grp:auto:${msg.key?.id || Date.now()}`,
+      const { data: ingestRes, error: ingestErr } = await this.supabase.rpc('worker_ingest_inbound_message', {
+        p_agent_id: agentId,
+        p_contact_phone: groupJid,
+        p_push_name: config.group_name || 'Groupe WhatsApp',
+        p_wa_message_id: msg.key?.id || '',
+        p_content: textContent,
+        p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
       });
 
-      if (autoRes.hasWaitingWorkflow || autoRes.executionsCount > 0) {
-        handledByWaitingAutomation = true;
+      if (ingestErr || !ingestRes || !ingestRes.ok) {
+        console.error('[WA-Worker] Erreur ingestion message de groupe:', ingestErr || ingestRes);
+        return;
       }
-    } catch (err) {
-      console.error('[WA-Worker] Erreur dispatch automation groupe:', err);
-    }
 
-    // 5. Si aucune automatisation programmable ne s'en charge, faire répondre l'IA conversationnelle
-    if (!handledByWaitingAutomation) {
-      try {
-        const { data: ingestRes, error: ingestErr } = await this.supabase.rpc('worker_ingest_inbound_message', {
-          p_agent_id: agentId,
-          p_contact_phone: groupJid,
-          p_push_name: config.group_name || 'Groupe WhatsApp',
-          p_wa_message_id: msg.key?.id || '',
-          p_content: textContent,
-          p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
-        });
-
-        if (ingestErr || !ingestRes || !ingestRes.ok) {
-          console.error('[WA-Worker] Erreur ingestion message de groupe:', ingestErr || ingestRes);
-          return;
-        }
-
-        if (ingestRes.controlMode === 'human_takeover' || ingestRes.controlMode === 'paused') {
-          console.info(`[WA-Worker] Groupe ${groupJid} en mode ${ingestRes.controlMode}. L'IA n'intervient pas.`);
-          return;
-        }
-
-        const senderName = msg.pushName ? `${msg.pushName} (${participantPhone})` : participantPhone;
-        const customRules = config.custom_instructions ? `\n[Consignes spécifiques du groupe] : ${config.custom_instructions}` : '';
-        const formattedMessage = `[Message dans le groupe WhatsApp "${config.group_name}" de la part de ${senderName}]\n${textContent}${customRules}\n(Consigne: Réponds de manière utile, concise et respectueuse à cette intervention dans le groupe).`;
-
-        await this.dispatchToAiRuntime(
-          {
-            agentId,
-            conversationId: ingestRes.conversationId,
-            contactPhoneNumber: participantPhone,
-            replyJid: groupJid,
-            incomingMessage: formattedMessage,
-            incomingMessageType: 'text',
-            idempotencyKey: `grp:${msg.key?.id || Date.now()}`,
-          },
-          config.workspace_id
-        );
-      } catch (aiErr) {
-        console.error('[WA-Worker] Erreur dispatch IA pour groupe:', aiErr);
+      if (ingestRes.controlMode === 'human_takeover' || ingestRes.controlMode === 'paused') {
+        console.info(`[WA-Worker] Groupe ${groupJid} en mode ${ingestRes.controlMode}. L'IA n'intervient pas.`);
+        return;
       }
+
+      const senderName = msg.pushName ? `${msg.pushName} (${participantPhone})` : participantPhone;
+      const customRules = config.custom_instructions ? `\n[Consignes spécifiques du groupe] : ${config.custom_instructions}` : '';
+      const formattedMessage = `[Message dans le groupe WhatsApp "${config.group_name}" de la part de ${senderName}]\n${textContent}${customRules}\n(Consigne: Réponds de manière utile, concise et respectueuse à cette intervention dans le groupe).`;
+
+      await this.dispatchToAiRuntime(
+        {
+          agentId,
+          conversationId: ingestRes.conversationId,
+          contactPhoneNumber: participantPhone,
+          replyJid: groupJid,
+          incomingMessage: formattedMessage,
+          incomingMessageType: 'text',
+          idempotencyKey: `grp:${msg.key?.id || Date.now()}`,
+        },
+        config.workspace_id
+      );
+    } catch (aiErr) {
+      console.error('[WA-Worker] Erreur dispatch IA pour groupe:', aiErr);
     }
   }
 }

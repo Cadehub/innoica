@@ -474,14 +474,34 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
         });
       } catch (err: any) {
         const msg = String(err?.message || '');
-        if (agent.ai_provider === 'groq' && (msg.includes('model_not_found') || msg.includes('(404)'))) {
+        if (
+          agent.ai_provider === 'groq' &&
+          (msg.includes('model_not_found') || msg.includes('(404)') || msg.includes('(429)') || msg.includes('(503)'))
+        ) {
           try {
-            generatedReply = await dispatchLLMCall('groq', {
-              apiKey,
-              model: 'openai/gpt-oss-120b',
-              temperature: Number(agent.ai_temperature) || 0.7,
-              messages: llmMessages,
-            });
+            // Modeles de repli : on essaie chacun avant d'abandonner (ne jamais laisser le contact sans reponse)
+            const isRateLimit = msg.includes('(429)') || msg.includes('(503)');
+            const candidates = (isRateLimit
+              ? ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b']
+              : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']
+            ).filter((m) => m !== targetModel);
+            let lastErr: any = err;
+            let fallbackReply: string | undefined;
+            for (const fm of candidates) {
+              try {
+                fallbackReply = await dispatchLLMCall('groq', {
+                  apiKey,
+                  model: fm,
+                  temperature: Number(agent.ai_temperature) || 0.7,
+                  messages: llmMessages,
+                });
+                break;
+              } catch (e: any) {
+                lastErr = e;
+              }
+            }
+            if (fallbackReply === undefined) throw lastErr;
+            generatedReply = fallbackReply;
           } catch (fallbackErr: any) {
             await this.releaseQuota(idempotencyKey, `llm_call_failed:${fallbackErr.message}`);
             await this.logExecution(agent.workspace_id, agentId, 'error', 'llm_call_failed', fallbackErr.message);

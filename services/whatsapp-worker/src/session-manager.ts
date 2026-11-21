@@ -125,6 +125,13 @@ export class WhatsAppSessionManager {
         return;
       }
 
+      // 1. Déclaration active de présence 24/7 sur le protocole WhatsApp (évite l'état dormant/idle Meta la nuit)
+      try {
+        await sock.sendPresenceUpdate('available');
+      } catch (err: any) {
+        this.logger.debug(`[WA-Worker] Watchdog rafraîchissement présence 'available' (${err?.message})`);
+      }
+
       // Si des messages récents ont été reçus/envoyés dans les 60s, la session est vivante
       if (Date.now() - (current.lastActivityAt ?? 0) < 60000) {
         consecutiveFailures = 0;
@@ -484,8 +491,9 @@ export class WhatsAppSessionManager {
         }
         const isRecentMsg = rawTs === 0 || (Date.now() / 1000 - rawTs) <= 3600;
 
+        const isGroupMsg = jid.endsWith('@g.us');
         const allowSelfTest = Boolean(
-          msg.key?.fromMe && isSelfChat && isRecentMsg && !isBotOwnEcho
+          msg.key?.fromMe && (isSelfChat || isGroupMsg) && isRecentMsg && !isBotOwnEcho
         );
 
         if (
@@ -525,7 +533,7 @@ export class WhatsAppSessionManager {
           ? (m.messageTimestamp as any).toNumber()
           : Number(m.messageTimestamp ?? 0);
         if (rawTs > 1000000000000) rawTs = Math.floor(rawTs / 1000);
-        const isRecent = rawTs > 0 && (nowSec - rawTs) <= 600;
+        const isRecent = rawTs > 0 && (nowSec - rawTs) <= 86400;
         return isRecent && !m.key?.fromMe;
       });
 
