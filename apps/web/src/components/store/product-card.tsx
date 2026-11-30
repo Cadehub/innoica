@@ -63,8 +63,10 @@ export function ProductCard({
           ? `237${rawDigits}`
           : rawDigits;
 
+      const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services');
+      const productUrl = `${origin}/store/${storeSlug}/products/${product.slug}`;
       const waMsg = encodeURIComponent(
-        `Bonjour, je souhaite commander : ${product.title} (${formatPriceXaf(product.base_price_xaf)}). Est-il disponible ?`
+        `Bonjour, je souhaite commander : ${product.title} (${formatPriceXaf(product.base_price_xaf)})\n${productUrl}\n\nEst-il disponible ?`
       );
       const waUrl = cleanPhone
         ? `https://wa.me/${cleanPhone}?text=${waMsg}`

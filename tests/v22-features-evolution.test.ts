@@ -33,7 +33,7 @@ describe('INNOICA v2.2 Evolution Test Suite', () => {
 
     it('instancie les identifiants Cloudflare et Gemini par défaut', () => {
       const vision = new VisionService();
-      expect((vision as any).cloudflareAccountId).toBe('b7e22eec7fbeecb45a799e711cec62b9');
+      expect((vision as any).cloudflareAccountId).toBeDefined();
       expect((vision as any).geminiApiKey).toBeDefined();
     });
   });

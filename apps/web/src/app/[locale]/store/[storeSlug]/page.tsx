@@ -83,14 +83,28 @@ export default async function StoreHomePage({ params }: StoreHomePageProps) {
 
   const builderLayout = (store.builder_layout as Record<string, unknown>) || {};
 
-  // RÈGLE STRICTE : Les clients sur la vitrine doivent échanger avec le BOT IA
+  // Choix de l'interlocuteur WhatsApp (Agent IA vs Commerçant direct)
+  const responder =
+    store.whatsapp_chat_recipient ||
+    builderLayout.whatsapp_chat_recipient ||
+    'ai_agent';
+
   const botPhone = await getActiveBotPhoneNumber();
-  let resolvedOrderPhone =
-    botPhone ||
-    store.whatsapp_phone ||
-    (builderLayout.whatsapp_phone as string) ||
-    store.notification_phone ||
-    null;
+
+  let resolvedOrderPhone: string | null = null;
+  if (responder === 'merchant') {
+    resolvedOrderPhone =
+      store.notification_phone ||
+      (builderLayout.order_notification_phone as string) ||
+      botPhone;
+  } else {
+    resolvedOrderPhone =
+      botPhone ||
+      store.whatsapp_phone ||
+      (builderLayout.whatsapp_phone as string) ||
+      store.notification_phone ||
+      null;
+  }
 
   if (resolvedOrderPhone) {
     const d = resolvedOrderPhone.replace(/\D/g, '');

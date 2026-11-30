@@ -136,10 +136,12 @@ export function ProductDetailsClient({
     rawDigits.length === 9 && (rawDigits.startsWith('6') || rawDigits.startsWith('2'))
       ? `237${rawDigits}`
       : rawDigits;
+  const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services');
+  const productUrl = `${origin}/store/${storeSlug}/products/${product.slug}`;
   const variantText = selectedVariant ? ` (Variante: ${selectedVariant.title})` : '';
-  const waMessage = `Bonjour ${storeName}, je souhaite commander : ${product.title}${variantText} à ${formatPriceXaf(
+  const waMessage = `Bonjour ${storeName}, je souhaite commander : ${product.title}${variantText} (${formatPriceXaf(
     currentPrice
-  )} sur votre boutique. Est-il disponible ?`;
+  )})\n${productUrl}\n\nEst-il disponible ?`;
   const waUrl = cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waMessage)}`
     : `https://wa.me/?text=${encodeURIComponent(waMessage)}`;

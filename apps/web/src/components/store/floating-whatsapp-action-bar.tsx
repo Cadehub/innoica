@@ -27,7 +27,9 @@ export function FloatingWhatsAppActionBar({
     rawDigits.length === 9 && (rawDigits.startsWith('6') || rawDigits.startsWith('2'))
       ? `237${rawDigits}`
       : rawDigits;
-  const inquiryText = `Bonjour, je souhaite avoir des renseignements sur les articles de la boutique ${storeName}.`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services');
+  const storeUrl = `${origin}/store/${storeSlug}`;
+  const inquiryText = `Bonjour, je visite votre boutique ${storeName} (${storeUrl}) et je souhaite avoir des renseignements sur vos articles.`;
   const whatsappUrl = cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(inquiryText)}`
     : `https://wa.me/?text=${encodeURIComponent(inquiryText)}`;
@@ -44,7 +46,7 @@ export function FloatingWhatsAppActionBar({
             ).toLocaleString('fr-FR')} FCFA)`
         )
         .join('\n');
-      const orderMsg = `Bonjour ${storeName}, je souhaite commander sur votre boutique :\n${itemsList}\n\nTotal : ${formattedTotal} FCFA\nPouvez-vous enregistrer ma commande ?`;
+      const orderMsg = `Bonjour ${storeName}, je souhaite commander sur votre boutique :\n${itemsList}\n\nTotal : ${formattedTotal} FCFA\n${storeUrl}\n\nPouvez-vous enregistrer ma commande ?`;
       const waUrl = cleanPhone
         ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(orderMsg)}`
         : `https://wa.me/?text=${encodeURIComponent(orderMsg)}`;

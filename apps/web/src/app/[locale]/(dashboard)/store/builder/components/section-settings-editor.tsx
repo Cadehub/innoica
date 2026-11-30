@@ -4,17 +4,22 @@ import React from 'react';
 import { ArrowLeft, Sparkles, Sliders, Plus, Trash2, Layers } from 'lucide-react';
 import { StoreBuilderSection } from '@innoica/shared';
 import { ImageUploadButton } from '@/components/ui/image-upload-button';
+import { ProductCardData } from '@/components/store/product-card';
 
 interface SectionSettingsEditorProps {
   section: StoreBuilderSection;
   onUpdateSettings: (sectionId: string, newSettings: Record<string, unknown>) => void;
   onBack: () => void;
+  availableProducts?: ProductCardData[];
+  storeSlug?: string;
 }
 
 export function SectionSettingsEditor({
   section,
   onUpdateSettings,
   onBack,
+  availableProducts = [],
+  storeSlug = '',
 }: SectionSettingsEditorProps) {
   const settings = section.settings || {};
 
@@ -99,35 +104,85 @@ export function SectionSettingsEditor({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2">
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-zinc-700">Texte du Bouton</label>
+              <label className="text-[11px] font-bold text-zinc-700">Texte du Bouton d'action</label>
               <input
                 type="text"
                 value={(settings.ctaText as string) || ''}
                 onChange={(e) => handleFieldChange('ctaText', e.target.value)}
-                placeholder="Ex: Découvrir nos offres"
+                placeholder="Ex: Commander maintenant"
                 className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none"
               />
             </div>
+
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-zinc-700">Lien du Bouton</label>
-              <input
-                type="text"
-                value={(settings.ctaLink as string) || ''}
-                onChange={(e) => handleFieldChange('ctaLink', e.target.value)}
-                placeholder="#catalog ou /store/slug/catalog"
-                className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none"
-              />
+              <label className="text-[11px] font-bold text-zinc-700">Destination du Bouton d'action</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  value={
+                    typeof settings.ctaLink === 'string' && settings.ctaLink.includes('/products/')
+                      ? 'product'
+                      : typeof settings.ctaLink === 'string' && settings.ctaLink.startsWith('#category-')
+                      ? 'category'
+                      : typeof settings.ctaLink === 'string' && settings.ctaLink === '#catalog'
+                      ? 'catalog'
+                      : 'custom'
+                  }
+                  onChange={(e) => {
+                    const mode = e.target.value;
+                    if (mode === 'catalog') {
+                      handleFieldChange('ctaLink', '#catalog');
+                    } else if (mode === 'product' && availableProducts && availableProducts.length > 0) {
+                      handleFieldChange('ctaLink', `/store/${storeSlug || 'store'}/products/${availableProducts[0].slug}`);
+                    } else if (mode === 'category') {
+                      handleFieldChange('ctaLink', '#category-all');
+                    } else {
+                      handleFieldChange('ctaLink', '#catalog');
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-zinc-200 bg-white focus:outline-none"
+                >
+                  <option value="catalog">Catalogue (#catalog)</option>
+                  {availableProducts && availableProducts.length > 0 && (
+                    <option value="product">Un produit du catalogue</option>
+                  )}
+                  <option value="category">Une catégorie (#category-...)</option>
+                  <option value="custom">Lien personnalisé</option>
+                </select>
+
+                {/* Sub-selector depending on mode */}
+                {typeof settings.ctaLink === 'string' && settings.ctaLink.includes('/products/') && availableProducts && availableProducts.length > 0 ? (
+                  <select
+                    value={settings.ctaLink as string}
+                    onChange={(e) => handleFieldChange('ctaLink', e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-zinc-200 bg-white focus:outline-none truncate"
+                  >
+                    {availableProducts.map((p) => (
+                      <option key={p.id} value={`/store/${storeSlug || 'store'}/products/${p.slug}`}>
+                        {p.title}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={(settings.ctaLink as string) || ''}
+                    onChange={(e) => handleFieldChange('ctaLink', e.target.value)}
+                    placeholder="#catalog, #category-nom, ou URL"
+                    className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none"
+                  />
+                )}
+              </div>
             </div>
           </div>
 
           <div>
             <ImageUploadButton
-              label="Image d'illustration du Hero"
+              label="Image de fond de la bannière (Remplace l'arrière-plan par défaut)"
               value={(settings.imageUrl as string) || ''}
               onChange={(url) => handleFieldChange('imageUrl', url)}
-              placeholder="Téléverser l'image du Hero"
+              placeholder="Téléverser l'image de fond"
             />
           </div>
         </div>

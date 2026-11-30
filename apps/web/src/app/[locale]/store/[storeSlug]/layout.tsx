@@ -71,6 +71,7 @@ export async function generateMetadata(
     openGraph: {
       title,
       description,
+      url: `${baseUrl}/store/${storeSlug}`,
       siteName: store.store_name,
       images: [{ url: absoluteOgImage, width: 1200, height: 630, alt: store.store_name }],
       type: 'website',
@@ -117,14 +118,28 @@ export default async function StoreLayout({
 
   const layout = (store.builder_layout as Record<string, unknown>) || {};
 
-  // RÈGLE STRICTE : Les clients sur la boutique discutent TOUJOURS avec le BOT IA
+  // Choix de l'interlocuteur WhatsApp configuré par le commerçant (Agent IA vs Commerçant direct)
+  const responder =
+    store.whatsapp_chat_recipient ||
+    layout.whatsapp_chat_recipient ||
+    'ai_agent';
+
   const botPhone = await getActiveBotPhoneNumber();
-  let storeWhatsappPhone =
-    botPhone ||
-    store.whatsapp_phone ||
-    (layout.whatsapp_phone as string) ||
-    store.notification_phone ||
-    null;
+
+  let storeWhatsappPhone: string | null = null;
+  if (responder === 'merchant') {
+    storeWhatsappPhone =
+      store.notification_phone ||
+      (layout.order_notification_phone as string) ||
+      botPhone;
+  } else {
+    storeWhatsappPhone =
+      botPhone ||
+      store.whatsapp_phone ||
+      (layout.whatsapp_phone as string) ||
+      store.notification_phone ||
+      null;
+  }
 
   if (storeWhatsappPhone) {
     const d = storeWhatsappPhone.replace(/\D/g, '');

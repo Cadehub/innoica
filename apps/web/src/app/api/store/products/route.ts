@@ -23,6 +23,7 @@ const createSchema = z.object({
   stockQuantity: z.number().int().min(0).max(MAX_STOCK).default(0),
   trackStock: z.boolean().default(true),
   imageUrl: z.string().trim().max(2000).optional().nullable(),
+  images: z.array(z.string().trim().max(2000)).optional(),
   isFeatured: z.boolean().optional(),
   variants: z.array(variantItemSchema).optional(),
 });
@@ -37,6 +38,7 @@ const updateSchema = z
     stockQuantity: z.number().int().min(0).max(MAX_STOCK).optional(),
     trackStock: z.boolean().optional(),
     imageUrl: z.string().trim().max(2000).optional().nullable(),
+    images: z.array(z.string().trim().max(2000)).optional(),
     isActive: z.boolean().optional(),
     isFeatured: z.boolean().optional(),
   })
@@ -101,9 +103,15 @@ export async function POST(request: NextRequest) {
     if (title.length < 2) {
       return NextResponse.json({ success: false, error: 'Titre invalide' }, { status: 400 });
     }
-    const image = d.imageUrl && d.imageUrl.trim() ? sanitizeUrl(d.imageUrl, '') : '';
-    if (d.imageUrl && d.imageUrl.trim() && !image) {
-      return NextResponse.json({ success: false, error: "URL d'image invalide (HTTPS requis)" }, { status: 400 });
+    // Support multiple images with single imageUrl fallback
+    let resolvedImages: string[] = [];
+    if (Array.isArray(d.images) && d.images.length > 0) {
+      resolvedImages = d.images
+        .map((img) => (img && img.trim() ? sanitizeUrl(img, '') : ''))
+        .filter((img) => Boolean(img));
+    } else if (d.imageUrl && d.imageUrl.trim()) {
+      const sanitized = sanitizeUrl(d.imageUrl, '');
+      if (sanitized) resolvedImages = [sanitized];
     }
 
     const hasVariants = Array.isArray(d.variants) && d.variants.length > 0;
@@ -122,7 +130,7 @@ export async function POST(request: NextRequest) {
           stock_quantity: d.stockQuantity,
           track_stock: d.trackStock,
           has_variants: hasVariants,
-          images: image ? [image] : [],
+          images: resolvedImages,
           is_featured: d.isFeatured ?? false,
           is_active: true,
         })
@@ -177,7 +185,11 @@ export async function PATCH(request: NextRequest) {
     if (d.compareAtPriceXaf !== undefined) patch.compare_at_price_xaf = d.compareAtPriceXaf;
     if (d.stockQuantity !== undefined) patch.stock_quantity = d.stockQuantity;
     if (d.trackStock !== undefined) patch.track_stock = d.trackStock;
-    if (d.imageUrl !== undefined) {
+    if (d.images !== undefined) {
+      patch.images = (d.images || [])
+        .map((img) => (img && img.trim() ? sanitizeUrl(img, '') : ''))
+        .filter((img) => Boolean(img));
+    } else if (d.imageUrl !== undefined) {
       const sanitized = d.imageUrl && d.imageUrl.trim() ? sanitizeUrl(d.imageUrl, '') : '';
       patch.images = sanitized ? [sanitized] : [];
     }

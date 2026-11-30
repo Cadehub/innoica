@@ -465,6 +465,8 @@ export function StoreBuilderClient({
                     section={selectedSection}
                     onUpdateSettings={handleUpdateSectionSettings}
                     onBack={() => setSelectedSectionId(null)}
+                    availableProducts={sampleProducts}
+                    storeSlug={storeSlug}
                   />
                 ) : (
                   <SectionsManager

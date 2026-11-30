@@ -30,6 +30,7 @@ export async function GET() {
       store.order_fields = store.order_fields || layout.order_fields || ['name', 'phone', 'city_address', 'notes'];
       store.order_notification_phone = store.order_notification_phone || store.notification_phone || layout.order_notification_phone || null;
       store.order_escalation_enabled = store.order_escalation_enabled ?? layout.order_escalation_enabled ?? true;
+      store.whatsapp_chat_recipient = store.whatsapp_chat_recipient || layout.whatsapp_chat_recipient || 'ai_agent';
     }
 
     return NextResponse.json({ success: true, store: store || null });
@@ -59,6 +60,7 @@ export async function PUT(request: NextRequest) {
       orderFields,
       orderNotificationPhone,
       orderEscalationEnabled,
+      whatsappChatRecipient,
       themeColor,
     } = body;
 
@@ -137,12 +139,15 @@ export async function PUT(request: NextRequest) {
       .eq('workspace_id', ctx!.workspace.id)
       .maybeSingle();
 
+    const targetRecipient = whatsappChatRecipient === 'merchant' ? 'merchant' : 'ai_agent';
+
     const mergedLayout = {
       ...((existingStore?.builder_layout as Record<string, unknown>) || {}),
       order_mode: orderMode === 'checkout_cart' ? 'checkout_cart' : 'whatsapp_direct',
       order_fields: Array.isArray(orderFields) ? orderFields : ['name', 'phone', 'city_address', 'notes'],
       order_notification_phone: cleanOrderNotifPhone || cleanNotifPhone,
       order_escalation_enabled: orderEscalationEnabled !== undefined ? Boolean(orderEscalationEnabled) : true,
+      whatsapp_chat_recipient: targetRecipient,
     };
 
     const payload: Record<string, unknown> = {

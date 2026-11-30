@@ -44,7 +44,12 @@ export async function generateMetadata(
   const description =
     product.description?.slice(0, 160) ||
     `Commandez ${product.title} sur la boutique ${store.store_name}. Livraison rapide au Cameroun.`;
-  const image = product.images?.[0] || '/images/innoica-logo.jpg';
+  const rawImage = product.images?.[0] || '/images/innoica-logo.jpg';
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services';
+  const absoluteImageUrl = rawImage.startsWith('http')
+    ? rawImage
+    : `${baseUrl}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
+  const canonicalUrl = `${baseUrl}/store/${storeSlug}/products/${productSlug}`;
 
   return {
     title,
@@ -52,14 +57,15 @@ export async function generateMetadata(
     openGraph: {
       title,
       description,
-      images: [{ url: image, alt: product.title }],
+      url: canonicalUrl,
+      images: [{ url: absoluteImageUrl, alt: product.title }],
       type: 'website',
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: [image],
+      images: [absoluteImageUrl],
     },
   };
 }
@@ -142,14 +148,28 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   const layout = (store.builder_layout as Record<string, unknown>) || {};
 
-  // RÈGLE STRICTE : Les clients sur la vitrine doivent échanger avec le BOT IA
+  // Choix de l'interlocuteur WhatsApp configuré par le commerçant (Agent IA vs Commerçant direct)
+  const responder =
+    store.whatsapp_chat_recipient ||
+    layout.whatsapp_chat_recipient ||
+    'ai_agent';
+
   const botPhone = await getActiveBotPhoneNumber();
-  let resolvedPhone =
-    botPhone ||
-    store.whatsapp_phone ||
-    (layout.whatsapp_phone as string) ||
-    store.notification_phone ||
-    extractMerchantPhone(store.builder_layout, store.description);
+
+  let resolvedPhone: string | null = null;
+  if (responder === 'merchant') {
+    resolvedPhone =
+      store.notification_phone ||
+      (layout.order_notification_phone as string) ||
+      botPhone;
+  } else {
+    resolvedPhone =
+      botPhone ||
+      store.whatsapp_phone ||
+      (layout.whatsapp_phone as string) ||
+      store.notification_phone ||
+      extractMerchantPhone(store.builder_layout, store.description);
+  }
 
   if (resolvedPhone) {
     const d = resolvedPhone.replace(/\D/g, '');

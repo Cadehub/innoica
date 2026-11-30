@@ -15,6 +15,7 @@ import {
   Palette,
   ShieldCheck,
   UserCheck,
+  Bot,
 } from 'lucide-react';
 import { slugRegex, isReservedStoreSlug } from '@innoica/shared';
 import { ImageUploadButton } from '@/components/ui/image-upload-button';
@@ -33,6 +34,7 @@ interface StoreSettingsClientProps {
     order_fields?: string[] | null;
     order_notification_phone?: string | null;
     order_escalation_enabled?: boolean | null;
+    whatsapp_chat_recipient?: 'ai_agent' | 'merchant' | null;
     notification_phone?: string | null;
     notify_on_new_order?: boolean;
   };
@@ -59,6 +61,9 @@ export function StoreSettingsClient({
   );
   const [orderEscalationEnabled, setOrderEscalationEnabled] = useState(
     initialStore.order_escalation_enabled ?? true
+  );
+  const [whatsappChatRecipient, setWhatsappChatRecipient] = useState<'ai_agent' | 'merchant'>(
+    initialStore.whatsapp_chat_recipient === 'merchant' ? 'merchant' : 'ai_agent'
   );
   const [orderFields, setOrderFields] = useState<string[]>(
     initialStore.order_fields || ['name', 'phone', 'city_address', 'notes']
@@ -130,6 +135,7 @@ export function StoreSettingsClient({
           themeColor,
           orderMode,
           orderFields,
+          whatsappChatRecipient,
           orderNotificationPhone: orderNotificationPhone.trim() || null,
           orderEscalationEnabled,
           notificationPhone: orderNotificationPhone.trim() || null,
@@ -424,6 +430,83 @@ export function StoreSettingsClient({
                   Si un client pose une question spécifique sur une commande non comprise par l'IA, le bot rassure le client (sans jamais dire qu'il ne sait pas), notifie le responsable par WhatsApp, et relaie ensuite sa réponse exacte avec <code>@reponse</code>.
                 </span>
               </div>
+            </label>
+          </div>
+        </div>
+
+        {/* WhatsApp Interlocutor Choice: AI Agent vs Merchant */}
+        <div className="p-5 rounded-2xl bg-white border border-zinc-200 shadow-2xs space-y-4">
+          <div className="flex items-center gap-2">
+            <Bot className="h-4 w-4 text-zinc-700" />
+            <h3 className="text-xs font-bold text-zinc-900 uppercase tracking-wider">
+              Interlocuteur WhatsApp sur la Vitrine
+            </h3>
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Définissez qui accueille et répond à vos clients lorsqu'ils cliquent pour commander ou discuter sur WhatsApp depuis votre site.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label
+              className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-2 ${
+                whatsappChatRecipient === 'ai_agent'
+                  ? 'border-emerald-600 bg-emerald-50/40 shadow-2xs'
+                  : 'border-zinc-200 hover:border-zinc-300'
+              }`}
+            >
+              <div className="flex items-start justify-between">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Bot className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span className="text-xs font-bold text-zinc-900">Agent IA WhatsApp</span>
+                  </div>
+                  <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-600 text-white uppercase tracking-wider">
+                    Automatique 24h/24
+                  </span>
+                </div>
+                <input
+                  type="radio"
+                  name="whatsappChatRecipient"
+                  value="ai_agent"
+                  checked={whatsappChatRecipient === 'ai_agent'}
+                  onChange={() => setWhatsappChatRecipient('ai_agent')}
+                  className="text-emerald-600 focus:ring-0"
+                />
+              </div>
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                L'agent IA gère la conversation avec le client, vérifie les stocks, prend les coordonnées et enregistre la commande avant de vous la transmettre.
+              </p>
+            </label>
+
+            <label
+              className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-2 ${
+                whatsappChatRecipient === 'merchant'
+                  ? 'border-emerald-600 bg-emerald-50/40 shadow-2xs'
+                  : 'border-zinc-200 hover:border-zinc-300'
+              }`}
+            >
+              <div className="flex items-start justify-between">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <UserCheck className="h-4 w-4 text-zinc-700 shrink-0" />
+                    <span className="text-xs font-bold text-zinc-900">Moi-même (Commerçant)</span>
+                  </div>
+                  <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-200 text-zinc-700 uppercase tracking-wider">
+                    Humain Direct
+                  </span>
+                </div>
+                <input
+                  type="radio"
+                  name="whatsappChatRecipient"
+                  value="merchant"
+                  checked={whatsappChatRecipient === 'merchant'}
+                  onChange={() => setWhatsappChatRecipient('merchant')}
+                  className="text-emerald-600 focus:ring-0"
+                />
+              </div>
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                Les clics WhatsApp du site s'ouvrent directement vers votre numéro personnel enregistré ci-dessus, sans intervention de l'agent IA.
+              </p>
             </label>
           </div>
         </div>

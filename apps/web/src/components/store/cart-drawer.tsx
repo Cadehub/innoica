@@ -62,7 +62,9 @@ export function CartDrawer({
       )
       .join('\n');
     const formattedTotal = Math.round(subtotalXaf).toLocaleString('fr-FR');
-    const orderMsg = `Bonjour ${storeName}, je souhaite commander sur votre boutique :\n${itemsList}\n\nTotal : ${formattedTotal} FCFA\nPouvez-vous enregistrer ma commande ?`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services');
+    const storeUrl = `${origin}/store/${storeSlug}`;
+    const orderMsg = `Bonjour ${storeName}, je souhaite commander sur votre boutique :\n${itemsList}\n\nTotal : ${formattedTotal} FCFA\n${storeUrl}\n\nPouvez-vous enregistrer ma commande ?`;
     const waUrl = cleanPhone
       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(orderMsg)}`
       : `https://wa.me/?text=${encodeURIComponent(orderMsg)}`;

@@ -145,9 +145,9 @@ export function buildCatalogContextBlock(
     `- Étape 2 (Collecte des coordonnées) : Demande poliment son nom complet ainsi que sa ville et son quartier précis pour la livraison. Continue d'échanger naturellement tant que ces détails ne sont pas fournis.\n` +
     `- Étape 3 (Récapitulatif & Demande de confirmation) : Dès que tu as son nom et son adresse (ville + quartier), fais un récapitulatif clair : nom de l'article, prix en FCFA, nom du destinataire et lieu de livraison. Demande-lui explicitement : "Confirmez-vous cette commande pour que nous préparions l'expédition ?". N'émets AUCUNE balise tant que le client n'a pas répondu OUI ou confirmé.\n` +
     `- Étape 4 (Validation finale & Transmission automatique) : SEULEMENT ET UNIQUEMENT après que le client a explicitement confirmé sa commande (ex: "Oui je confirme", "C'est bon", "D'accord pour la livraison", "Transmettez ma commande") :\n` +
-    `  * OBLIGATION TECHNIQUE STRICTE : Tu DOIS ABSOLUMENT terminer ta réponse par la balise suivante sur une ligne distincte :\n` +
-    `    [RECORD_STORE_ORDER: {"customer_name":"<nom_réel>", "delivery_address":"<ville_et_quartier_réels>", "product_title":"<nom_article>", "price_xaf":<prix>}]\n` +
-    `  * Remercie chaleureusement le client et confirme-lui que sa commande est officiellement transmise au service d'expédition.\n` +
+    `- OBLIGATION TECHNIQUE STRICTE : Tu DOIS ABSOLUMENT terminer ta réponse par la balise suivante sur une ligne distincte :\n` +
+    `[RECORD_STORE_ORDER: {"customer_name":"<nom_réel>", "delivery_address":"<ville_et_quartier_réels>", "product_title":"<nom_article>", "price_xaf":<prix>}]\n` +
+    `- Remercie chaleureusement le client et confirme-lui que sa commande est officiellement transmise au service d'expédition.\n` +
     `- INTERDICTION ABSOLUE : N'émets JAMAIS la balise [RECORD_STORE_ORDER] dès le premier message, ni sans nom et adresse réels, ni avant confirmation formelle du client. Jamais de valeurs fictives ou placeholders (<nom>, Client WhatsApp, Non spécifiée).\n` +
     `RÈGLE STRICTE DEMANDES PARTICULIÈRES & CONFIRMATION AUPRÈS DU RESPONSABLE :\n` +
     `- Si le client a une demande particulière ou spécifique dont tu n'es pas absolument certain (négociation, personnalisation, zone particulière, disponibilité spécifique) :\n` +

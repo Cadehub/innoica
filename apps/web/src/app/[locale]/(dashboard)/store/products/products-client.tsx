@@ -65,6 +65,109 @@ async function callApi(
   return data;
 }
 
+// Multi-Image Manager for Product Galleries
+function MultiImageManager({
+  images,
+  onChange,
+  label = 'Photos du produit',
+}: {
+  images: string[];
+  onChange: (imgs: string[]) => void;
+  label?: string;
+}) {
+  const handleAddImage = (newUrl: string) => {
+    if (!newUrl) return;
+    if (!images.includes(newUrl)) {
+      onChange([...images, newUrl]);
+    }
+  };
+
+  const handleRemoveImage = (indexToRemove: number) => {
+    onChange(images.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const handleSetPrimary = (indexToPrimary: number) => {
+    if (indexToPrimary === 0) return;
+    const selected = images[indexToPrimary];
+    const filtered = images.filter((_, idx) => idx !== indexToPrimary);
+    onChange([selected, ...filtered]);
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between flex-wrap gap-1">
+        <label className="text-[11px] font-semibold text-zinc-700">
+          {label} ({images.length} photo{images.length > 1 ? 's' : ''})
+        </label>
+        {images.length > 0 && (
+          <span className="text-[10px] text-zinc-400">
+            La 1ère photo est la photo principale affichée en vitrine
+          </span>
+        )}
+      </div>
+
+      {/* Grid of existing images */}
+      {images.length > 0 && (
+        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 p-2 rounded-xl bg-zinc-50 border border-zinc-200">
+          {images.map((imgUrl, idx) => (
+            <div
+              key={idx}
+              className={`group relative aspect-square rounded-lg overflow-hidden border ${
+                idx === 0 ? 'border-[#25D366] ring-2 ring-[#25D366]/20' : 'border-zinc-200'
+              } bg-white flex items-center justify-center`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imgUrl}
+                alt={`Photo ${idx + 1}`}
+                className="w-full h-full object-cover"
+              />
+
+              {idx === 0 && (
+                <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-[#25D366] text-white shadow-xs">
+                  Principale
+                </span>
+              )}
+
+              {/* Hover overlay with action buttons */}
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 p-1">
+                {idx !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleSetPrimary(idx)}
+                    className="p-1 rounded bg-white text-zinc-800 hover:text-emerald-600 transition-colors cursor-pointer"
+                    title="Définir comme photo principale"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleRemoveImage(idx)}
+                  className="p-1 rounded bg-white text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                  title="Supprimer cette photo"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Upload button to add photos */}
+      <div>
+        <ImageUploadButton
+          label={images.length === 0 ? 'Ajouter la photo principale' : 'Ajouter une photo supplémentaire'}
+          value=""
+          onChange={handleAddImage}
+          placeholder="Téléverser une photo (JPG, PNG, WebP)"
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ProductsClient({ initialProducts }: { initialProducts: ProductRow[] }) {
   const [products, setProducts] = useState<ProductRow[]>(initialProducts);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +182,7 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
   const [stock, setStock] = useState('10');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [images, setImages] = useState<string[]>([]);
   const [enableVariants, setEnableVariants] = useState(false);
   const [variantsList, setVariantsList] = useState<Array<{ title: string; priceXaf: number; stockQuantity: number }>>([]);
   const [newVarTitle, setNewVarTitle] = useState('');
@@ -93,6 +197,7 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
   const [editStock, setEditStock] = useState('0');
   const [editDescription, setEditDescription] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
+  const [editImages, setEditImages] = useState<string[]>([]);
   const [editIsFeatured, setEditIsFeatured] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -156,7 +261,8 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
         compareAtPriceXaf: compareNum,
         stockQuantity: stockNum,
         trackStock: true,
-        imageUrl: imageUrl.trim() || null,
+        imageUrl: images[0] || imageUrl.trim() || null,
+        images: images.length > 0 ? images : imageUrl.trim() ? [imageUrl.trim()] : [],
         variants: enableVariants && variantsList.length > 0 ? variantsList : undefined,
       });
 
@@ -175,6 +281,7 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
       setStock('10');
       setDescription('');
       setImageUrl('');
+      setImages([]);
       setEnableVariants(false);
       setVariantsList([]);
       showFeedback('Produit ajouté avec succès au catalogue !');
@@ -229,6 +336,7 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
     setEditStock(String(product.stock_quantity));
     setEditDescription(product.description || '');
     setEditImageUrl(product.images?.[0] || '');
+    setEditImages(product.images || []);
     setEditIsFeatured(product.is_featured ?? false);
   }
 
@@ -260,7 +368,8 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
         compareAtPriceXaf: compNum,
         stockQuantity: sNum,
         trackStock: true,
-        imageUrl: editImageUrl.trim() || null,
+        imageUrl: editImages[0] || editImageUrl.trim() || null,
+        images: editImages.length > 0 ? editImages : editImageUrl.trim() ? [editImageUrl.trim()] : [],
         isFeatured: editIsFeatured,
       });
 
@@ -461,13 +570,14 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
           </div>
         </div>
 
-        {/* Image Upload Component */}
+        {/* Multi-Image Upload Component */}
         <div className="pt-1">
-          <ImageUploadButton
-            label="Photo principale du produit"
-            value={imageUrl}
-            onChange={setImageUrl}
-            placeholder="Téléverser la photo du produit"
+          <MultiImageManager
+            images={images}
+            onChange={(imgs) => {
+              setImages(imgs);
+              setImageUrl(imgs[0] || '');
+            }}
           />
         </div>
 
@@ -591,12 +701,17 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
                       <tr className="hover:bg-zinc-50/70 transition-colors">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 rounded-lg bg-zinc-100 border border-zinc-200 overflow-hidden flex items-center justify-center shrink-0">
+                            <div className="relative h-10 w-10 rounded-lg bg-zinc-100 border border-zinc-200 overflow-hidden flex items-center justify-center shrink-0">
                               {firstImg ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img src={firstImg} alt={p.title} className="w-full h-full object-cover" />
                               ) : (
                                 <ShoppingBag className="h-4 w-4 text-zinc-300" />
+                              )}
+                              {p.images && p.images.length > 1 && (
+                                <span className="absolute bottom-0 right-0 bg-black/75 text-white font-mono text-[8px] font-bold px-1 rounded-tl">
+                                  +{p.images.length - 1}
+                                </span>
                               )}
                             </div>
                             <div className="min-w-0">
@@ -881,11 +996,13 @@ export function ProductsClient({ initialProducts }: { initialProducts: ProductRo
               </div>
 
               <div>
-                <ImageUploadButton
-                  label="Photo de l'article"
-                  value={editImageUrl}
-                  onChange={setEditImageUrl}
-                  placeholder="Téléverser une nouvelle photo"
+                <MultiImageManager
+                  label="Photos de l'article"
+                  images={editImages}
+                  onChange={(imgs) => {
+                    setEditImages(imgs);
+                    setEditImageUrl(imgs[0] || '');
+                  }}
                 />
               </div>
 
