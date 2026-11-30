@@ -26,7 +26,7 @@ export function FooterSection({
   storeSlug = '',
 }: FooterSectionProps) {
   const currentYear = new Date().getFullYear();
-  const copyright = sanitizeText(settings.copyright || `© ${currentYear} ${storeName}. Tous droits réservés.`);
+  const copyright = sanitizeText(settings.copyright || `${currentYear} ${storeName}. Tous droits réservés.`);
   const contactPhone = sanitizeText(settings.contactPhone || '');
   const contactAddress = sanitizeText(settings.contactAddress || 'Cameroun');
 

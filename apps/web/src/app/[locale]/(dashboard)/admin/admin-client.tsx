@@ -88,7 +88,7 @@ export function AdminConsoleClient({
 
   const identity = initialSettings?.platform_identity || {};
   const [officialUrl, setOfficialUrl] = useState<string>(
-    identity.official_url || 'https://agents.innoica.com'
+    identity.official_url || 'https://innoica.cbservices.services'
   );
   const [watermarkFr, setWatermarkFr] = useState<string>(
     identity.free_watermark_fr ||

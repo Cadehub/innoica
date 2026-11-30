@@ -220,6 +220,7 @@ export const storeSettingsSchema = z.object({
     .optional(),
   themeColor: z.string().regex(hexColorRegex).default('#25D366'),
   currency: z.string().default('XAF'),
+  whatsappPhone: z.string().trim().nullable().optional(),
   isActive: z.boolean().default(true),
   builderLayout: storeLayoutSchema.default({ themeColor: '#25D366', sections: [] }),
   createdAt: z.string().or(z.date()).optional(),

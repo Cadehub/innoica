@@ -1,5 +1,14 @@
-import { safeFetchPublicUrl } from '@innoica/shared/server';
-import { sanitizeKnowledgeContent } from '@innoica/shared';
+import {
+  safeFetchPublicUrl,
+} from '@innoica/shared/server';
+import {
+  sanitizeKnowledgeContent,
+  serializeKnowledgeMetadata,
+  parseKnowledgeMetadata,
+  type KnowledgeScope,
+  type KnowledgePurpose,
+  type KnowledgeMetadata,
+} from '@innoica/shared';
 
 export interface TextChunk {
   chunkIndex: number;
@@ -228,10 +237,21 @@ export async function persistKnowledgeSource(
     title: string;
     rawContent: string;
     sourceUrl?: string;
+    scope?: KnowledgeScope;
+    targetGroupJids?: string[];
+    usageContext?: string;
+    purpose?: KnowledgePurpose;
   }
 ) {
   const { agentId, sourceType, title, sourceUrl } = params;
   const rawContent = sanitizeKnowledgeContent(params.rawContent);
+
+  const meta: KnowledgeMetadata = {
+    scope: params.scope || 'all',
+    targetGroupJids: Array.isArray(params.targetGroupJids) ? params.targetGroupJids : [],
+    purpose: params.purpose || 'general',
+    usageContext: (params.usageContext || '').trim(),
+  };
 
   const { data: agent } = await supabase
     .from('agents')
@@ -291,18 +311,41 @@ export async function persistKnowledgeSource(
     throw new Error('Le contenu est vide après nettoyage.');
   }
 
-  const { data: source, error: sourceErr } = await supabase
+  const serializedRawContent = serializeKnowledgeMetadata(rawContent, meta);
+
+  const insertPayload: Record<string, any> = {
+    agent_id: agentId,
+    source_type: sourceType,
+    title,
+    source_url: sourceUrl || null,
+    raw_content: serializedRawContent,
+    status: 'processing',
+    scope: meta.scope,
+    target_group_jids: meta.targetGroupJids,
+    usage_context: meta.usageContext || null,
+    purpose: meta.purpose,
+  };
+
+  let { data: source, error: sourceErr } = await supabase
     .from('agent_knowledge_sources')
-    .insert({
-      agent_id: agentId,
-      source_type: sourceType,
-      title,
-      source_url: sourceUrl || null,
-      raw_content: rawContent,
-      status: 'processing',
-    })
+    .insert(insertPayload)
     .select('*')
     .single();
+
+  // Si les colonnes dédiées n'existent pas encore dans la base distante, repli transparent
+  if (sourceErr && (sourceErr.message?.includes('column') || (sourceErr as any).code === '42703')) {
+    delete insertPayload.scope;
+    delete insertPayload.target_group_jids;
+    delete insertPayload.usage_context;
+    delete insertPayload.purpose;
+    const retry = await supabase
+      .from('agent_knowledge_sources')
+      .insert(insertPayload)
+      .select('*')
+      .single();
+    source = retry.data;
+    sourceErr = retry.error;
+  }
 
   if (sourceErr || !source) {
     throw new Error(`Erreur création source : ${sourceErr?.message || 'inconnue'}`);
@@ -312,7 +355,7 @@ export async function persistKnowledgeSource(
     source_id: source.id,
     agent_id: agentId,
     chunk_index: c.chunkIndex,
-    content: c.content,
+    content: serializeKnowledgeMetadata(c.content, meta),
     token_count: c.tokenCount,
   }));
 
@@ -332,8 +375,16 @@ export async function persistKnowledgeSource(
     .select('*')
     .single();
 
+  const finalSource = {
+    ...(updatedSource || { ...source, status: 'ready' }),
+    scope: meta.scope,
+    target_group_jids: meta.targetGroupJids,
+    usage_context: meta.usageContext || null,
+    purpose: meta.purpose,
+  };
+
   return {
-    source: updatedSource || { ...source, status: 'ready' },
+    source: finalSource,
     chunkCount: chunks.length,
   };
 }

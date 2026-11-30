@@ -1,4 +1,23 @@
-import { WorkspaceQuotaSnapshot } from '@innoica/shared';
+import type { WorkspaceQuotaSnapshot, UserRole } from '@innoica/shared';
+
+export type WorkspaceMemberRole = UserRole;
+
+const VALID_MEMBER_ROLES = new Set<UserRole>(['owner', 'admin', 'member', 'agent']);
+
+function hasWorkspace(w: unknown): boolean {
+  return Array.isArray(w) ? w.length > 0 : Boolean(w);
+}
+
+function resolveMemberRole(
+  rawRole: unknown,
+  workspaceOwnerId: string | undefined,
+  userId: string
+): UserRole {
+  if (typeof rawRole === 'string' && VALID_MEMBER_ROLES.has(rawRole as UserRole)) {
+    return rawRole as UserRole;
+  }
+  return Boolean(workspaceOwnerId) && workspaceOwnerId === userId ? 'owner' : 'member';
+}
 
 export interface ActiveWorkspaceContext {
   user: {
@@ -21,6 +40,7 @@ export interface ActiveWorkspaceContext {
     plan_id: string | null;
     status: string;
   };
+  memberRole: UserRole;
   quota: WorkspaceQuotaSnapshot | null;
 }
 
@@ -44,10 +64,14 @@ export async function getActiveWorkspaceContext(
     .limit(1)
     .maybeSingle();
 
-  if (!member || !member.workspaces) {
-    await supabase.rpc('bootstrap_user_workspace', {
+  if (!member || !hasWorkspace(member.workspaces)) {
+    const { error: bootstrapError } = await supabase.rpc('bootstrap_user_workspace', {
       p_full_name: user.user_metadata?.full_name || null,
     });
+
+    if (bootstrapError) {
+      return null;
+    }
 
     const retry = await supabase
       .from('workspace_members')
@@ -60,7 +84,7 @@ export async function getActiveWorkspaceContext(
     member = retry.data;
   }
 
-  if (!member || !member.workspaces) {
+  if (!member || !hasWorkspace(member.workspaces)) {
     return null;
   }
 
@@ -76,6 +100,10 @@ export async function getActiveWorkspaceContext(
   ]);
 
   const ws = Array.isArray(member.workspaces) ? member.workspaces[0] : member.workspaces;
+  if (!ws) {
+    return null;
+  }
+  const memberRole = resolveMemberRole(member.role, ws.owner_id, user.id);
 
   return {
     user: {
@@ -91,6 +119,7 @@ export async function getActiveWorkspaceContext(
       account_status: 'active',
     },
     workspace: ws,
+    memberRole,
     quota:
       quotaData && !quotaData.error
         ? ({

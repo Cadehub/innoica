@@ -175,6 +175,15 @@ export function buildVoiceSystemDirectives(params: {
     lines.push(
       '- Le dernier message est issu d’un message vocal déjà transcrit dans sa langue originale. Comprends l’intention globale sans mentionner de scores numériques, pourcentages techniques ou noms de moteurs internes.'
     );
+    lines.push(
+      '- COMPRÉHENSION PHONÉTIQUE ET TOLÉRANCE AUX ACCENTS : La transcription vocale peut comporter de légères approximations phonétiques ou homophonies (ex : « sans » pour « cent », « ces » pour « c’est », « momo » pour Mobile Money, chiffres, montants en FCFA ou noms de services). Déduis avec intelligence et bon sens ce que l’utilisateur a voulu exprimer dans le contexte de la conversation, sans jamais trébucher sur une imperfection phonétique.'
+    );
+    lines.push(
+      '- STRICTE EXACTITUDE SANS INVENTER : Si un détail critique (quantité, montant, référence, nom) est véritablement inaudible ou contradictoire, pose une question courte et bienveillante pour clarifier, sans jamais mentionner de moteur technique, Whisper, VAD ou scores.'
+    );
+    lines.push(
+      '- RÈGLE ZÉRO ÉMOJI : Ne mets absolument aucun émoji ni smiley dans ta réponse.'
+    );
     if (params.qualityCategory === 'partial') {
       lines.push(
         '- ATTENTION TRANSCRIPTION PARTIELLE : reformule brièvement les éléments compris, ne devine aucune information manquante, et pose une question courte ciblée pour confirmer ou compléter uniquement les points ambigus.'

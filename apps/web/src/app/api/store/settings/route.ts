@@ -10,9 +10,9 @@ export async function GET() {
   try {
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-
-    const gateResponse = assertCommerceApiAccess(ctx);
-    if (gateResponse) return gateResponse;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const { data: store, error } = await supabase
       .from('store_settings')
@@ -22,6 +22,14 @@ export async function GET() {
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
+
+    if (store) {
+      const layout = (store.builder_layout as Record<string, unknown>) || {};
+      store.order_mode = store.order_mode || layout.order_mode || 'whatsapp_direct';
+      store.order_fields = store.order_fields || layout.order_fields || ['name', 'phone', 'city_address', 'notes'];
+      store.order_notification_phone = store.order_notification_phone || store.notification_phone || layout.order_notification_phone || null;
+      store.order_escalation_enabled = store.order_escalation_enabled ?? layout.order_escalation_enabled ?? true;
     }
 
     return NextResponse.json({ success: true, store: store || null });
@@ -34,12 +42,25 @@ export async function PUT(request: NextRequest) {
   try {
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-
-    const gateResponse = assertCommerceApiAccess(ctx);
-    if (gateResponse) return gateResponse;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await request.json();
-    const { storeName, storeSlug, description, logoUrl, bannerUrl, currency, isActive } = body;
+    const {
+      storeName,
+      storeSlug,
+      description,
+      logoUrl,
+      bannerUrl,
+      currency,
+      isActive,
+      orderMode,
+      orderFields,
+      orderNotificationPhone,
+      orderEscalationEnabled,
+      themeColor,
+    } = body;
 
     const cleanName = sanitizeText(storeName);
     if (!cleanName || cleanName.length < 2) {
@@ -99,27 +120,74 @@ export async function PUT(request: NextRequest) {
     const notifyOnNewOrder =
       typeof body.notifyOnNewOrder === 'boolean' ? body.notifyOnNewOrder : undefined;
 
-    // Upsert store_settings for this workspace
-    const { data: updated, error } = await supabase
+    // Order notification phone
+    const hasOrderNotifPhone = orderNotificationPhone !== undefined;
+    let cleanOrderNotifPhone: string | null = null;
+    if (orderNotificationPhone) {
+      cleanOrderNotifPhone = String(orderNotificationPhone).replace(/[\s.()-]/g, '').trim();
+    }
+
+    // Clean theme color
+    const cleanThemeColor = themeColor && /^#[0-9a-fA-F]{6}$/.test(themeColor) ? themeColor : undefined;
+
+    // Retrieve existing builder_layout to ensure resilient JSONB fallback
+    const { data: existingStore } = await supabase
+      .from('store_settings')
+      .select('builder_layout, notification_phone')
+      .eq('workspace_id', ctx!.workspace.id)
+      .maybeSingle();
+
+    const mergedLayout = {
+      ...((existingStore?.builder_layout as Record<string, unknown>) || {}),
+      order_mode: orderMode === 'checkout_cart' ? 'checkout_cart' : 'whatsapp_direct',
+      order_fields: Array.isArray(orderFields) ? orderFields : ['name', 'phone', 'city_address', 'notes'],
+      order_notification_phone: cleanOrderNotifPhone || cleanNotifPhone,
+      order_escalation_enabled: orderEscalationEnabled !== undefined ? Boolean(orderEscalationEnabled) : true,
+    };
+
+    const payload: Record<string, unknown> = {
+      workspace_id: ctx!.workspace.id,
+      store_name: cleanName,
+      store_slug: cleanSlug,
+      description: cleanDescription,
+      logo_url: cleanLogoUrl,
+      banner_url: cleanBannerUrl,
+      currency: currency || 'XAF',
+      is_active: typeof isActive === 'boolean' ? isActive : true,
+      builder_layout: mergedLayout,
+      notification_phone: cleanOrderNotifPhone || cleanNotifPhone,
+      updated_at: new Date().toISOString(),
+    };
+    if (cleanThemeColor) payload.theme_color = cleanThemeColor;
+    if (hasNotifPhone || cleanOrderNotifPhone) payload.notification_phone = cleanOrderNotifPhone || cleanNotifPhone;
+    if (notifyOnNewOrder !== undefined) payload.notify_on_new_order = notifyOnNewOrder;
+
+    // Attempt upsert with extra columns first
+    let { data: updated, error } = await supabase
       .from('store_settings')
       .upsert(
         {
-          workspace_id: ctx!.workspace.id,
-          store_name: cleanName,
-          store_slug: cleanSlug,
-          description: cleanDescription,
-          logo_url: cleanLogoUrl,
-          banner_url: cleanBannerUrl,
-          currency: currency || 'XAF',
-          is_active: typeof isActive === 'boolean' ? isActive : true,
-          ...(hasNotifPhone ? { notification_phone: cleanNotifPhone } : {}),
-          ...(notifyOnNewOrder !== undefined ? { notify_on_new_order: notifyOnNewOrder } : {}),
-          updated_at: new Date().toISOString(),
+          ...payload,
+          order_mode: orderMode === 'checkout_cart' ? 'checkout_cart' : 'whatsapp_direct',
+          order_fields: Array.isArray(orderFields) ? orderFields : ['name', 'phone', 'city_address', 'notes'],
+          order_notification_phone: cleanOrderNotifPhone || cleanNotifPhone,
+          order_escalation_enabled: orderEscalationEnabled !== undefined ? Boolean(orderEscalationEnabled) : true,
         },
         { onConflict: 'workspace_id' }
       )
       .select()
       .single();
+
+    // If columns do not exist in database yet, retry with payload containing JSONB fallback
+    if (error && error.message && error.message.includes('column')) {
+      const fallbackResult = await supabase
+        .from('store_settings')
+        .upsert(payload, { onConflict: 'workspace_id' })
+        .select()
+        .single();
+      updated = fallbackResult.data;
+      error = fallbackResult.error;
+    }
 
     if (error) {
       // Postgres unique violation code 23505

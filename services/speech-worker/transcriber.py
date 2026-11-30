@@ -168,8 +168,13 @@ class WhisperTranscriber:
         self.model_size = model_size or os.environ.get("WHISPER_MODEL_SIZE", "base")
         self.compute_type = compute_type or os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
         self.cpu_threads = cpu_threads or int(os.environ.get("WHISPER_CPU_THREADS", str(min(4, max(1, os.cpu_count() or 2)))))
-        self.beam_size = int(os.environ.get("VOICE_BEAM_SIZE", "1"))
-        self.model_path = model_path or os.environ.get("WHISPER_MODEL_PATH") or default_model_path
+        self.beam_size = int(os.environ.get("VOICE_BEAM_SIZE", "5"))
+        if model_path:
+            self.model_path = model_path
+        elif model_size and model_size != "base":
+            self.model_path = None
+        else:
+            self.model_path = os.environ.get("WHISPER_MODEL_PATH") or default_model_path
         self.download_root = os.environ.get("WHISPER_DOWNLOAD_ROOT") or None
         self.allow_download = os.environ.get("WHISPER_ALLOW_DOWNLOAD", "false").lower() == "true"
         self.model: Any = injected_model
@@ -263,13 +268,30 @@ class WhisperTranscriber:
             )
 
         try:
+            # Enhanced Whisper decoding parameters for high acoustic clarity,
+            # accurate word distinction, and suppression of hallucinations
+            transcribe_kwargs: dict[str, Any] = {
+                "task": "transcribe",
+                "beam_size": self.beam_size,
+                "best_of": max(1, self.beam_size),
+                "temperature": [0.0, 0.2, 0.4],
+                "vad_filter": True,
+                "vad_parameters": dict(
+                    min_silence_duration_ms=600,
+                    speech_pad_ms=450,
+                ),
+                "initial_prompt": (
+                    "Message vocal WhatsApp client. Conversation en français ou en anglais : "
+                    "renseignements, devis, tarifs, prix, commandes, livraisons, paiements, services et produits."
+                ),
+                "condition_on_previous_text": False,
+                "repetition_penalty": 1.1,
+                "no_repeat_ngram_size": 3,
+            }
             segments_iter, info = self.model.transcribe(
                 decoded.samples,
                 language=None,
-                task="transcribe",
-                beam_size=self.beam_size,
-                vad_filter=True,
-                condition_on_previous_text=False,
+                **transcribe_kwargs,
             )
             segments = list(segments_iter)
             transcript = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()

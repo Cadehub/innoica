@@ -47,11 +47,34 @@ export async function POST(request: Request) {
     const extracted = await extractTextFromPdfBuffer(bytes, APP_CONFIG.limits.maxPdfSizeBytes);
     const title = rawTitle || file.name.replace(/\.pdf$/i, '') || 'Document PDF';
 
+    const rawScope = String(formData.get('scope') || 'all').trim();
+    const scope: 'all' | 'direct' | 'groups' = rawScope === 'groups' || rawScope === 'direct' ? rawScope : 'all';
+    const rawPurpose = String(formData.get('purpose') || 'general').trim();
+    const purpose: 'general' | 'group_management' | 'training' | 'deep_research' =
+      rawPurpose === 'group_management' || rawPurpose === 'training' || rawPurpose === 'deep_research'
+        ? rawPurpose
+        : 'general';
+    const usageContext = String(formData.get('usageContext') || '').trim();
+    const rawTargetGroups = String(formData.get('targetGroupJids') || '').trim();
+    let targetGroupJids: string[] = [];
+    if (rawTargetGroups) {
+      try {
+        const parsed = JSON.parse(rawTargetGroups);
+        if (Array.isArray(parsed)) targetGroupJids = parsed;
+      } catch {
+        targetGroupJids = rawTargetGroups.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+    }
+
     const result = await persistKnowledgeSource(supabase, {
       agentId,
       sourceType: 'pdf',
       title,
       rawContent: extracted.text,
+      scope,
+      targetGroupJids,
+      usageContext,
+      purpose,
     });
 
     return NextResponse.json({

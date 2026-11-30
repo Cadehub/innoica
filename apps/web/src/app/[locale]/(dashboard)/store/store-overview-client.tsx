@@ -14,7 +14,9 @@ import {
   Layers,
   ShoppingBag,
   MessageCircle,
+  Sparkles,
 } from 'lucide-react';
+import { AiStoreGeneratorModal } from '@/components/store/ai-store-generator-modal';
 
 interface StoreOverviewClientProps {
   storeSlug: string;
@@ -42,6 +44,7 @@ export function StoreOverviewClient({
   locale,
 }: StoreOverviewClientProps) {
   const [copied, setCopied] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(publicStoreUrl);
@@ -77,6 +80,15 @@ export function StoreOverviewClient({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setIsAiModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-zinc-900 text-white hover:bg-zinc-800 shadow-2xs transition-all cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#25D366]" />
+              <span>Générer avec l'IA</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleCopy}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 shadow-2xs transition-colors cursor-pointer"
             >
@@ -96,6 +108,32 @@ export function StoreOverviewClient({
           </div>
         </div>
       </div>
+
+      {/* Empty State AI Prompt Banner */}
+      {productsCount === 0 && (
+        <div className="p-6 rounded-2xl bg-zinc-950 text-white border border-zinc-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-xl">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400 border border-emerald-500/20">
+              <Sparkles className="h-3 w-3" />
+              <span>Catalogue initial vide</span>
+            </div>
+            <h3 className="text-sm font-semibold text-white">
+              Votre vitrine web est prête à être conçue
+            </h3>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              En un clic, demandez à l'IA d'INNOICA de générer votre catalogue complet (articles, descriptions, prix FCFA et catégories de vente).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAiModalOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white text-zinc-950 hover:bg-zinc-100 transition-colors shrink-0 cursor-pointer shadow-2xs"
+          >
+            <Sparkles className="h-4 w-4 text-emerald-600" />
+            <span>Générer mon catalogue avec l'IA</span>
+          </button>
+        </div>
+      )}
 
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -155,6 +193,12 @@ export function StoreOverviewClient({
           </p>
         </Link>
       </div>
+
+      {/* AI Mini-Store Generator Modal */}
+      <AiStoreGeneratorModal
+        isOpen={isAiModalOpen}
+        onClose={() => setIsAiModalOpen(false)}
+      />
     </div>
   );
 }

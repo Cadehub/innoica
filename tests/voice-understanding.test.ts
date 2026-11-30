@@ -23,7 +23,7 @@ import {
 describe('Innoica Voice Message Understanding — Commercial & Entitlement Rules', () => {
   it('enforces voice_message_understanding=false on Free and true on Starter & all active paid plans without altering pricing/quotas', () => {
     expect(PLAN_CATALOG.free.priceMonthly).toBe(0);
-    expect(PLAN_CATALOG.free.maxDailyNewConversations).toBe(5);
+    expect(PLAN_CATALOG.free.maxDailyNewConversations).toBeNull();
     expect(PLAN_CATALOG.free.maxDailyBotRepliesPerConv).toBe(10);
     expect(PLAN_CATALOG.free.capabilities.voice_message_understanding).toBe(false);
 

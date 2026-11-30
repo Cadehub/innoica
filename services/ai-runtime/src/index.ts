@@ -18,8 +18,8 @@ async function main() {
 
   try {
     await server.listen({ port: PORT, host: HOST });
-    console.log(`[AI-Runtime] 🧠 innoica-ai-runtime en écoute sur http://${HOST}:${PORT}`);
-    console.log(`[AI-Runtime] 🛡️ Double vérification atomique Human Takeover active`);
+    console.log(`[AI-Runtime] [Server] innoica-ai-runtime en écoute sur http://${HOST}:${PORT}`);
+    console.log(`[AI-Runtime] [Security] Double vérification atomique Human Takeover active`);
   } catch (err) {
     console.error('[AI-Runtime] Erreur démarrage serveur:', err);
     process.exit(1);

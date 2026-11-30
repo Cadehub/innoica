@@ -32,7 +32,12 @@ import {
   Building2,
   FileText,
   Link2,
+  Users,
+  Megaphone,
+  Eye,
+  FileSpreadsheet,
 } from 'lucide-react';
+
 
 interface LandingClientProps {
   locale: 'fr' | 'en';
@@ -45,7 +50,8 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
   const isEn = locale === 'en';
 
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
-  const [activeStudioTab, setActiveStudioTab] = useState<'inbox' | 'pairing' | 'knowledge'>('inbox');
+  const [activeStudioTab, setActiveStudioTab] = useState<'inbox' | 'groups' | 'store' | 'vision'>('inbox');
+
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -277,21 +283,25 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
           <div className="lg:col-span-7 space-y-5 animate-fade-in-up">
             <div className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="font-semibold text-zinc-900">INNOICA STUDIO</span>
+              <span className="font-semibold text-zinc-900">INNOICA STUDIO v2.3</span>
               <span className="text-zinc-300">|</span>
-              <span>Agents WhatsApp & E-commerce natif</span>
+              <span>
+                {isEn
+                  ? 'Website & Store Creator • Autonomous WhatsApp AI • 24/7 Sales'
+                  : 'Créateur de Sites Web & E-Commerce • Agents IA WhatsApp • Vente Autonome'}
+              </span>
             </div>
 
             <h1 className="text-3xl sm:text-4xl lg:text-[44px] 2xl:text-5xl font-semibold tracking-tight text-zinc-950 leading-[1.14] animate-fade-in-up animation-delay-75">
               {isEn
-                ? 'Automate customer sales and support on WhatsApp. Supervise in real time.'
-                : 'Automatisez vos ventes et votre support client sur WhatsApp. Supervisez en direct.'}
+                ? 'Create your Website & Online Store, powered by autonomous WhatsApp AI Agents.'
+                : 'Créez votre Site Web & Boutique en Ligne, propulsés par des Agents IA WhatsApp autonomes.'}
             </h1>
 
             <p className="text-sm sm:text-base text-zinc-600 leading-relaxed max-w-2xl animate-fade-in-up">
               {isEn
-                ? 'INNOICA is the sovereign WhatsApp Agent Studio engineered with Pairing Code (zero QR code), encrypted Bring-Your-Own-Key (BYOK), local multilingual Whisper voice message comprehension, and instant human takeover.'
-                : 'INNOICA est le studio souverain d’agents WhatsApp configuré par Pairing Code (sans aucun QR Code), avec vos propres clés IA chiffrées (BYOK), la compréhension locale des notes vocales par Whisper, et la reprise humaine instantanée.'}
+                ? 'Generate your showcase website or e-commerce store in seconds, sync your products in real time, and let your autonomous WhatsApp AI agents handle orders, voice notes, and customer support 24/7. No coding required, zero extra costs.'
+                : 'Générez votre site vitrine ou boutique e-commerce en quelques secondes, synchronisez vos produits en temps réel et laissez vos agents IA WhatsApp gérer les commandes, les vocaux et le support client 24/7. Sans code, sans carte bancaire, zéro surcoût.'}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -312,7 +322,7 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
             </div>
 
             {/* Quiet Proof Badges */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-zinc-100 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-4 border-t border-zinc-100 text-xs">
               <div className="rounded-xl bg-zinc-50/80 p-3 border border-zinc-200/80 hover-card-lift">
                 <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
                   <Smartphone className="h-3.5 w-3.5 text-zinc-700" />
@@ -325,35 +335,46 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
 
               <div className="rounded-xl bg-zinc-50/80 p-3 border border-zinc-200/80 hover-card-lift">
                 <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
-                  <Mic className="h-3.5 w-3.5 text-emerald-600" />
-                  Message Vocal
+                  <Users className="h-3.5 w-3.5 text-amber-600" />
+                  Groupes WhatsApp
                 </div>
                 <div className="text-zinc-500 text-[11px] mt-0.5 font-mono">
-                  Whisper FR & EN inclus
+                  3 modes & anti-liens
                 </div>
               </div>
 
               <div className="rounded-xl bg-zinc-50/80 p-3 border border-zinc-200/80 hover-card-lift">
                 <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 text-zinc-700" />
-                  BYOK Sécurisé
+                  <Eye className="h-3.5 w-3.5 text-purple-600" />
+                  Vision & Docs
                 </div>
                 <div className="text-zinc-500 text-[11px] mt-0.5 font-mono">
-                  AES-256-GCM chiffré
+                  Llama 3.2 11B & PDF
                 </div>
               </div>
 
               <div className="rounded-xl bg-zinc-50/80 p-3 border border-zinc-200/80 hover-card-lift">
+                <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                  <Globe className="h-3.5 w-3.5 text-blue-600" />
+                  Sites & E-Commerce
+                </div>
+                <div className="text-zinc-500 text-[11px] mt-0.5 font-mono">
+                  Générateur IA & Boutiques
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-zinc-50/80 p-3 border border-zinc-200/80 hover-card-lift col-span-2 sm:col-span-1">
                 <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
                   <Zap className="h-3.5 w-3.5 text-emerald-600" />
-                  Reprise 0ms
+                  Reprise Humaine
                 </div>
                 <div className="text-zinc-500 text-[11px] mt-0.5 font-mono">
-                  Human Takeover en 1 clic
+                  Takeover en 1 clic
                 </div>
               </div>
             </div>
           </div>
+
 
           {/* Right Column: Hero Mockup */}
           <div className="lg:col-span-5 animate-fade-in-up">
@@ -463,17 +484,17 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
             <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs space-y-3 hover-card-lift">
               <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
                 <span>01</span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">Entrant</span>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">Connexion</span>
               </div>
               <div className="h-9 w-9 rounded-xl bg-zinc-100 text-zinc-900 flex items-center justify-center">
                 <Smartphone className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-zinc-900">Contact WhatsApp & Pairing Code</h4>
+              <h4 className="text-xs font-semibold text-zinc-900">Pairing Code Baileys</h4>
               <p className="text-xs text-zinc-600 leading-relaxed">
-                Connexion WebSocket sécurisée via code à 8 caractères. Zéro QR code requis sur PC ou mobile.
+                Jumelage instantané par code à 8 chiffres sans QR code. Maintien actif et reconnexion automatique 24/7.
               </p>
               <div className="pt-2 border-t border-zinc-100 text-[11px] font-mono text-zinc-500">
-                Numéro E.164 (+237)
+                Zéro rupture de session
               </div>
             </div>
 
@@ -481,17 +502,17 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
             <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs space-y-3 hover-card-lift">
               <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
                 <span>02</span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[10px] font-semibold">Whisper INT8</span>
+                <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-semibold">Multimodal</span>
               </div>
-              <div className="h-9 w-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
-                <Mic className="h-4 w-4" />
+              <div className="h-9 w-9 rounded-xl bg-purple-600 text-white flex items-center justify-center">
+                <Eye className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-zinc-900">Transcription Locale</h4>
+              <h4 className="text-xs font-semibold text-zinc-900">Vision IA & Documents</h4>
               <p className="text-xs text-zinc-600 leading-relaxed">
-                Speech Worker privé exécutant Faster-Whisper. Transcrit le français et l'anglais sans API payante.
+                Analyse d'images par Cloudflare Llama 3.2 11B & Gemini. Extraction de PDF, Word DOCX et tableaux Excel XLSX.
               </p>
-              <div className="pt-2 border-t border-zinc-100 text-[11px] font-mono text-emerald-700 font-semibold">
-                0 FCFA / minute vocale
+              <div className="pt-2 border-t border-zinc-100 text-[11px] font-mono text-purple-700 font-semibold">
+                Vocaux Whisper inclus
               </div>
             </div>
 
@@ -499,17 +520,17 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
             <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs space-y-3 hover-card-lift">
               <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
                 <span>03</span>
-                <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200 text-[10px] font-semibold">BYOK</span>
+                <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">Communauté</span>
               </div>
-              <div className="h-9 w-9 rounded-xl bg-zinc-100 text-zinc-900 flex items-center justify-center">
-                <Bot className="h-4 w-4" />
+              <div className="h-9 w-9 rounded-xl bg-amber-500 text-white flex items-center justify-center">
+                <Users className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-zinc-900">RAG & IA Dédiée</h4>
+              <h4 className="text-xs font-semibold text-zinc-900">Groupes & Modération</h4>
               <p className="text-xs text-zinc-600 leading-relaxed">
-                Injection de vos PDF, fiches et mémoire contact. Appel direct de votre modèle (Gemini, Groq, OpenAI).
+                3 modes d'intervention (intelligent, sur invitation, silencieux). Filtrage anti-liens avec whitelist et sanctions.
               </p>
-              <div className="pt-2 border-t border-zinc-100 text-[11px] font-mono text-zinc-500">
-                Clé AES-256-GCM
+              <div className="pt-2 border-t border-zinc-100 text-[11px] font-mono text-amber-700 font-semibold">
+                Journal d'infractions
               </div>
             </div>
 
@@ -517,20 +538,21 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
             <div className="rounded-2xl border border-zinc-900 bg-zinc-900 text-white p-5 shadow-xs space-y-3 hover-card-lift">
               <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
                 <span>04</span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-semibold">Sortant</span>
+                <span className="px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[10px] font-semibold">Boutique & Vente</span>
               </div>
               <div className="h-9 w-9 rounded-xl bg-zinc-800 text-white flex items-center justify-center">
-                <Sliders className="h-4 w-4 text-emerald-400" />
+                <Globe className="h-4 w-4 text-blue-400" />
               </div>
-              <h4 className="text-xs font-semibold text-white">Supervision & Réponse</h4>
+              <h4 className="text-xs font-semibold text-white">Sites Web & E-Commerce IA</h4>
               <p className="text-xs text-zinc-300 leading-relaxed">
-                L'Inbox reçoit l'échange en direct. L'opérateur peut couper l'IA en 1 clic ou la laisser répondre.
+                Génération en 30 secondes, synchronisation en direct avec vos agents WhatsApp et transmission automatique des commandes.
               </p>
               <div className="pt-2 border-t border-zinc-800 text-[11px] font-mono text-emerald-400 font-semibold">
-                Reprise Humaine 0ms
+                Commandes WhatsApp en 1 clic
               </div>
             </div>
           </div>
+
         </div>
       </section>
 
@@ -555,7 +577,7 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
             <div className="lg:col-span-7 rounded-2xl border border-zinc-200 bg-zinc-50/50 p-5 sm:p-6 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3">
                 <span className="text-xs font-semibold text-zinc-900">1. Choisissez un profil métier</span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {(['commerce', 'agency', 'booking', 'restaurant'] as const).map((key) => (
                     <button
                       key={key}
@@ -649,7 +671,9 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                 </div>
                 <div className="flex justify-between border-t border-zinc-200 pt-2">
                   <span className="text-zinc-600">Abonnement INNOICA Agent :</span>
-                  <span className="font-mono text-zinc-500">3 500 FCFA / mois</span>
+                  <span className="font-mono text-zinc-500">
+                    {billingCycle === 'yearly' ? '3 150 FCFA / mois (37 800 FCFA/an)' : '3 500 FCFA / mois'}
+                  </span>
                 </div>
               </div>
 
@@ -669,12 +693,12 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               Découvrez l'interface Innoica Studio
             </h2>
             <p className="text-xs sm:text-sm text-zinc-500">
-              Un tableau de bord épuré pour gérer vos agents, vos conversations et votre catalogue.
+              Un tableau de bord épuré pour gérer vos agents, vos groupes, vos boutiques en ligne et vos documents.
             </p>
           </div>
 
           {/* Interactive Navigation Tabs */}
-          <div className="flex justify-center overflow-x-auto pb-1 studio-scroll">
+          <div className="flex justify-start sm:justify-center overflow-x-auto px-2 sm:px-0 pb-1 studio-scroll max-w-full">
             <div className="inline-flex items-center gap-1 p-1 bg-zinc-200 rounded-xl text-xs font-medium shrink-0">
               <button
                 type="button"
@@ -683,25 +707,34 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                   activeStudioTab === 'inbox' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                innoica.studio — Inbox / Workspace Douala HQ
+                Inbox & Réponses Citées
               </button>
               <button
                 type="button"
-                onClick={() => setActiveStudioTab('pairing')}
+                onClick={() => setActiveStudioTab('groups')}
                 className={`px-4 py-2 rounded-lg cursor-pointer transition-colors ${
-                  activeStudioTab === 'pairing' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600 hover:text-zinc-900'
+                  activeStudioTab === 'groups' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                innoica.studio — Connexion WhatsApp / Baileys Pairing Code
+                Groupes & Modération
               </button>
               <button
                 type="button"
-                onClick={() => setActiveStudioTab('knowledge')}
+                onClick={() => setActiveStudioTab('store')}
                 className={`px-4 py-2 rounded-lg cursor-pointer transition-colors ${
-                  activeStudioTab === 'knowledge' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600 hover:text-zinc-900'
+                  activeStudioTab === 'store' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                innoica.studio — Base de Connaissances & RAG Vectoriel
+                Site Web & E-Commerce
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveStudioTab('vision')}
+                className={`px-4 py-2 rounded-lg cursor-pointer transition-colors ${
+                  activeStudioTab === 'vision' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                Vision IA & Documents
               </button>
             </div>
           </div>
@@ -710,70 +743,394 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
           <div className="max-w-5xl mx-auto rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 shadow-xs">
             {activeStudioTab === 'inbox' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-zinc-100 pb-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-zinc-900">innoica.studio — Inbox / Workspace Douala HQ</span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-mono">Temps réel</span>
+                    <span className="font-semibold text-zinc-900">innoica.studio — Inbox WhatsApp & Reprise Humaine</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-mono border border-emerald-200">
+                      En direct • Baileys Active
+                    </span>
                   </div>
-                  <span className="text-zinc-400 font-mono text-[11px]">8 conversations actives</span>
+                  <span className="text-zinc-400 font-mono text-[11px]">8 conversations • 1 groupe</span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
-                    <p className="font-semibold text-zinc-900">+237 695 923 604</p>
-                    <p className="text-[11px] text-zinc-500">« Demande de catalogue polo »</p>
-                    <span className="inline-block mt-1 text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded font-mono">Agent IA actif</span>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  {/* Left List */}
+                  <div className="lg:col-span-5 space-y-2">
+                    <div className="p-3 rounded-xl bg-zinc-900 text-white space-y-1.5 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-xs">+237 695 923 604</span>
+                        <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">IA Active</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-300 truncate">« Merci, pouvez-vous me livrer à Akwa ? »</p>
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <span className="text-[10px] bg-zinc-800 text-zinc-300 px-2 py-0.5 rounded font-mono">Client VIP</span>
+                        <span className="text-[10px] text-zinc-400 font-mono">14:32</span>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold font-mono">GROUPE</span>
+                          <span className="font-semibold text-xs text-zinc-900">Club Entrepreneurs Douala</span>
+                        </div>
+                        <span className="text-[10px] font-mono text-zinc-400">14:15</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 truncate">Marc : « Quelqu'un connaît les tarifs ? »</p>
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <span className="text-[10px] bg-zinc-200/80 text-zinc-700 px-2 py-0.5 rounded font-mono">Mode Intelligent</span>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-xs text-zinc-900">+237 671 440 119</span>
+                        <span className="text-[10px] font-mono bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded font-semibold">Prise de main</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 truncate">« Je préfère parler au gérant en direct »</p>
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <span className="text-[10px] bg-zinc-200/80 text-zinc-700 px-2 py-0.5 rounded font-mono">Support Prioritaire</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
-                    <p className="font-semibold text-zinc-900">+237 671 440 119</p>
-                    <p className="text-[11px] text-zinc-500">« Confirmation livraison Bonapriso »</p>
-                    <span className="inline-block mt-1 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded font-mono">Prise de main</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
-                    <p className="font-semibold text-zinc-900">+33 6 42 18 90 12</p>
-                    <p className="text-[11px] text-zinc-500">« Devis Site Vitrine 40 000 FCFA »</p>
-                    <span className="inline-block mt-1 text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded font-mono">Agent IA actif</span>
+
+                  {/* Right Thread Viewport */}
+                  <div className="lg:col-span-7 rounded-xl bg-[#efeae2]/50 border border-zinc-200 p-4 space-y-3 flex flex-col justify-between">
+                    <div className="flex items-center justify-between border-b border-zinc-200 pb-2 text-xs">
+                      <div>
+                        <p className="font-semibold text-zinc-900">+237 695 923 604</p>
+                        <p className="text-[10px] text-zinc-500 font-mono">Tag: Client VIP • Reprise humaine en 1 clic</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg">
+                          IA Autonome
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-start">
+                        <div className="max-w-[85%] rounded-xl bg-white border border-zinc-200 p-2.5 shadow-2xs space-y-1">
+                          <span className="text-[10px] text-zinc-400 font-mono">Client • 14:30</span>
+                          <p className="text-zinc-800">Bonjour ! Est-ce que vous proposez une réduction pour l'achat de 5 pièces ?</p>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <div className="max-w-[85%] rounded-xl bg-[#d9fdd3] border border-emerald-200 p-2.5 shadow-2xs space-y-1.5">
+                          {/* Quoted Reply Box */}
+                          <div className="border-l-2 border-emerald-600 bg-emerald-50/70 p-1.5 rounded text-[11px] text-zinc-600 font-sans">
+                            <span className="font-semibold text-emerald-800 block text-[10px]">Réponse citée au client :</span>
+                            « Bonjour ! Est-ce que vous proposez une réduction... »
+                          </div>
+                          <p className="text-zinc-900 leading-relaxed">
+                            Bonjour ! Oui absolument, à partir de 5 unités nous appliquons une remise de gros de 15%. Souhaitez-vous que je prépare votre commande ?
+                          </p>
+                          <div className="text-right text-[10px] font-mono text-zinc-400 pt-0.5">
+                            Envoyé par l'IA • 14:31
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-zinc-200 flex items-center justify-between text-xs text-zinc-500 font-mono">
+                      <span>Temps de réponse : 1.1s</span>
+                      <span className="text-zinc-700 font-semibold">Reprise en main disponible</span>
+                    </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {activeStudioTab === 'pairing' && (
+            {activeStudioTab === 'groups' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-zinc-100 pb-3 text-xs">
-                  <span className="font-semibold text-zinc-900">innoica.studio — Connexion WhatsApp / Baileys Pairing Code</span>
-                  <span className="text-zinc-400 font-mono text-[11px]">WhatsApp • 100%</span>
-                </div>
-                <div className="p-6 rounded-xl bg-zinc-50 border border-zinc-200 text-center space-y-3 max-w-md mx-auto">
-                  <p className="text-xs font-semibold text-zinc-700">Lier avec un numéro de téléphone</p>
-                  <p className="text-xs text-zinc-500">Entrez ce code dans WhatsApp &gt; Appareils connectés sur votre smartphone :</p>
-                  <div className="p-3 rounded-xl bg-white border border-zinc-300 font-mono text-xl font-bold tracking-widest text-zinc-900 inline-block">
-                    INNO-8492
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-zinc-900">innoica.studio — Groupes WhatsApp & Modération Anti-Liens</span>
+                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-mono border border-amber-200">
+                      Communauté Active
+                    </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400">Expire dans 120s • Connexion automatique</p>
+                  <span className="text-zinc-400 font-mono text-[11px]">3 groupes configurés</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  {/* Group Configuration Card */}
+                  <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 space-y-3.5">
+                    <div className="flex items-center justify-between border-b border-zinc-200/80 pb-2">
+                      <div className="flex items-center gap-2">
+                        <Users className="h-4 w-4 text-amber-600" />
+                        <span className="font-semibold text-zinc-900">Club Entrepreneurs Douala</span>
+                      </div>
+                      <span className="text-[10px] font-mono bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded font-semibold border border-emerald-200">
+                        Surveillance ON
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <span className="font-semibold text-zinc-700 text-[11px] block">Mode d'intervention de l'Agent :</span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between p-2 rounded-lg bg-white border border-zinc-200 shadow-2xs">
+                          <div>
+                            <p className="font-medium text-zinc-900">Intelligent (Recommandé)</p>
+                            <p className="text-[10px] text-zinc-500">L'IA répond avec tact si la question s'adresse au groupe.</p>
+                          </div>
+                          <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                        </div>
+                        <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-100/60 border border-zinc-200/60 text-zinc-500">
+                          <div>
+                            <p className="font-medium">Sur invitation (@Agent)</p>
+                            <p className="text-[10px]">Intervient seulement sur mention explicite.</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-zinc-200/80">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-zinc-700 text-[11px]">Filtre Anti-Liens & Spam :</span>
+                        <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-semibold">Activé</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 font-mono">
+                        Whitelist : innoica.com, cbservices.services
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Live Event Log */}
+                  <div className="p-4 rounded-xl bg-white border border-zinc-200 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
+                      <span className="font-semibold text-zinc-900">Journal d'infractions & Activité</span>
+                      <span className="text-[10px] font-mono text-zinc-400">Temps réel</span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="p-2.5 rounded-lg bg-red-50 border border-red-200/80 space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-red-900 flex items-center gap-1">
+                            <ShieldCheck className="h-3.5 w-3.5 text-red-600" />
+                            Lien interdit bloqué & supprimé
+                          </span>
+                          <span className="text-[10px] font-mono text-red-700">14:18</span>
+                        </div>
+                        <p className="text-[10px] text-red-700 font-mono">
+                          Contact +237 655 892 110 • Lien t.me/crypto-gain supprimé automatiquement. Avertissement envoyé.
+                        </p>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-emerald-900 flex items-center gap-1">
+                            <Bot className="h-3.5 w-3.5 text-emerald-600" />
+                            Réponse communautaire ciblée
+                          </span>
+                          <span className="text-[10px] font-mono text-emerald-700">13:50</span>
+                        </div>
+                        <p className="text-[10px] text-emerald-700 font-mono">
+                          Question de Frank sur les horaires de livraison répondue avec précision en mode intelligent.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-zinc-100 text-[11px] text-zinc-500 flex justify-between font-mono">
+                      <span>Taux de protection groupe :</span>
+                      <span className="font-semibold text-zinc-800">100% sans faux positif</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
-            {activeStudioTab === 'knowledge' && (
+            {activeStudioTab === 'store' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-zinc-100 pb-3 text-xs">
-                  <span className="font-semibold text-zinc-900">innoica.studio — Base de Connaissances & RAG Vectoriel</span>
-                  <span className="text-zinc-400 font-mono text-[11px]">3 sources synchronisées</span>
-                </div>
-                <div className="space-y-2 text-xs">
-                  <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex justify-between items-center">
-                    <div>
-                      <p className="font-semibold text-zinc-900">Catalogue-Produits-2026.pdf</p>
-                      <p className="text-[11px] text-zinc-500 font-mono">24 pages • 48 articles indexés</p>
-                    </div>
-                    <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">Indexé</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-zinc-900">innoica.studio — Créateur de Sites Web & Boutiques E-Commerce</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-mono border border-emerald-200">
+                      Site en Ligne • Synchronisé WhatsApp
+                    </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex justify-between items-center">
-                    <div>
-                      <p className="font-semibold text-zinc-900">FAQ-Livraison-Cameroun.txt</p>
-                      <p className="text-[11px] text-zinc-500 font-mono">Zones Douala & Yaoundé</p>
+                  <span className="text-zinc-400 font-mono text-[11px]">innoica.cbservices.services/store/oraimo-douala</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  {/* Store Builder Settings View */}
+                  <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase text-zinc-400">Paramètres du Site & Charte</span>
+                      <span className="px-2 py-0.5 rounded bg-zinc-900 text-white text-[10px] font-mono">Généré par IA</span>
                     </div>
-                    <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">Indexé</span>
+
+                    <div className="space-y-1.5 p-3 rounded-lg bg-white border border-zinc-200">
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="font-semibold text-zinc-800">Nom de la boutique :</span>
+                        <span className="font-mono text-zinc-900 font-bold">Oraimo Douala Express</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="font-semibold text-zinc-800">Couleur dominante (logo) :</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-full bg-[#10b981]" />
+                          <span className="font-mono text-zinc-600 text-[10px]">#10B981 (Vert Émeraude)</span>
+                        </div>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="font-semibold text-zinc-800">Mode de commande :</span>
+                        <span className="font-mono text-emerald-700 font-bold">Direct WhatsApp</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="font-semibold text-zinc-800">Numéro de réception :</span>
+                        <span className="font-mono text-zinc-900">+237 695 923 604</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-mono uppercase text-zinc-400">Sections actives</span>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-800 text-[10px] font-mono">Hero Compact</span>
+                        <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-800 text-[10px] font-mono">Carrousel Tactile</span>
+                        <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-800 text-[10px] font-mono">Catalogue Produits</span>
+                        <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-800 text-[10px] font-mono">Bannière Engagements</span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-1">
+                      <div className="flex items-center gap-1.5 text-emerald-900 font-semibold text-[11px]">
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>Transmission instantanée des commandes</span>
+                      </div>
+                      <p className="text-[10px] text-emerald-700 leading-relaxed font-sans">
+                        Chaque clic client crée une commande numérotée (ex: CMD-20261129-ABCD), enregistre les articles dans votre dashboard et alerte votre WhatsApp en moins d'une seconde.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Live Mobile Store Preview */}
+                  <div className="p-4 rounded-xl bg-white border border-zinc-200 space-y-3 shadow-2xs flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
+                        <span className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                          <Smartphone className="h-3.5 w-3.5 text-zinc-600" />
+                          <span>Aperçu Mobile Responsive</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-400">375 x 667 (iPhone SE)</span>
+                      </div>
+
+                      {/* Mini phone frame */}
+                      <div className="mt-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 space-y-2 text-[11px]">
+                        {/* Mini store header */}
+                        <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-zinc-100 shadow-2xs">
+                          <div className="flex items-center gap-1.5 font-bold text-zinc-900">
+                            <span className="h-4 w-4 rounded-md bg-[#10b981] text-white flex items-center justify-center text-[9px]">O</span>
+                            <span>Oraimo Douala</span>
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-zinc-100 text-zinc-600">Panier (1)</span>
+                        </div>
+
+                        {/* Mini Hero */}
+                        <div className="bg-zinc-950 text-white p-2.5 rounded-lg space-y-1">
+                          <span className="text-[8px] font-mono text-emerald-400 uppercase tracking-wider">Boutique Officielle</span>
+                          <h4 className="text-xs font-bold leading-tight">Écouteurs & Accessoires Originaux</h4>
+                          <p className="text-[9px] text-zinc-300">Livraison express à Douala & Yaoundé sous 2h à 4h.</p>
+                        </div>
+
+                        {/* Mini Product Card */}
+                        <div className="bg-white p-2 rounded-lg border border-zinc-200 flex items-center justify-between gap-2 shadow-2xs">
+                          <div>
+                            <p className="font-bold text-zinc-900 text-[10px]">FreePods 4 ANC</p>
+                            <p className="font-mono text-emerald-700 font-bold text-[10px]">18 000 FCFA</p>
+                            <span className="text-[8px] text-emerald-600 font-mono">En stock (14 dispos)</span>
+                          </div>
+                          <span className="px-2 py-1 rounded-md bg-[#25D366] text-white text-[9px] font-bold flex items-center gap-1 shrink-0">
+                            <MessageSquare className="h-2.5 w-2.5" />
+                            <span>Commander</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200 text-[10px] text-zinc-500 font-mono flex items-center justify-between">
+                      <span>Zéro code requis</span>
+                      <span className="text-emerald-700 font-semibold">100% Mobile First</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeStudioTab === 'vision' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-zinc-900">innoica.studio — Vision Multimodale Llama 3.2 11B & Documents RAG</span>
+                    <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-800 text-[10px] font-mono border border-purple-200">
+                      Extraction Instantanée
+                    </span>
+                  </div>
+                  <span className="text-zinc-400 font-mono text-[11px]">4 sources actives</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  {/* Image Vision Analysis */}
+                  <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 space-y-3">
+                    <div className="flex items-center justify-between border-b border-zinc-200/80 pb-2">
+                      <div className="flex items-center gap-2">
+                        <Eye className="h-4 w-4 text-purple-600" />
+                        <span className="font-semibold text-zinc-900">Analyse de Photo WhatsApp</span>
+                      </div>
+                      <span className="text-[10px] font-mono bg-purple-50 text-purple-800 px-2 py-0.5 rounded font-semibold border border-purple-200">
+                        Llama 3.2 11B
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-white border border-zinc-200 space-y-2">
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                        <span className="font-semibold text-zinc-800">Image reçue :</span>
+                        <span className="font-mono">recu_paiement_orange_money.jpg</span>
+                      </div>
+                      <div className="p-2.5 rounded bg-purple-50/60 border border-purple-100 text-[11px] space-y-1 font-mono text-purple-900">
+                        <p><strong>Type détecté :</strong> Reçu de transaction OM</p>
+                        <p><strong>Montant validé :</strong> 35 000 FCFA</p>
+                        <p><strong>Réf Transaction :</strong> CI260312.1840.A19</p>
+                      </div>
+                      <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                        <Check className="h-3.5 w-3.5" />
+                        Commande correspondante validée automatiquement
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Document RAG Vectoriel */}
+                  <div className="p-4 rounded-xl bg-white border border-zinc-200 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                        <span className="font-semibold text-zinc-900">Documents Multi-formats</span>
+                      </div>
+                      <span className="text-[10px] font-mono text-zinc-400">PDF, DOCX, XLSX</span>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200 flex justify-between items-center">
+                        <div>
+                          <p className="font-semibold text-zinc-900">Catalogue_Produits_2026.pdf</p>
+                          <p className="text-[10px] text-zinc-500 font-mono">32 pages • 140 articles indexés</p>
+                        </div>
+                        <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-semibold">Vectorisé</span>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200 flex justify-between items-center">
+                        <div>
+                          <p className="font-semibold text-zinc-900">Grille_Tarifs_Grossiste.xlsx</p>
+                          <p className="text-[10px] text-zinc-500 font-mono">580 lignes tabulaires prêtes pour requêtes RAG</p>
+                        </div>
+                        <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-semibold">Vectorisé</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-zinc-100 text-[11px] text-zinc-500 flex justify-between font-mono">
+                      <span>Recherche sémantique :</span>
+                      <span className="font-semibold text-emerald-700">Cosine Similarity &lt; 80ms</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -806,11 +1163,14 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               <button
                 type="button"
                 onClick={() => setBillingCycle('yearly')}
-                className={`px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
                   billingCycle === 'yearly' ? 'bg-white text-zinc-950 shadow-2xs font-semibold' : 'text-zinc-600'
                 }`}
               >
-                Annuel (-10%)
+                <span>Annuel</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  -10%
+                </span>
               </button>
             </div>
           </div>
@@ -830,23 +1190,34 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                 <div className="pt-2">
                   <span className="text-3xl font-black text-zinc-950">0 FCFA</span>
                   <span className="text-xs text-zinc-500 ml-1">/ mois</span>
+                  <div className="mt-1 text-[11px] text-zinc-500 font-mono">
+                    Gratuit pour toujours • Sans carte bancaire
+                  </div>
                 </div>
                 <ul className="space-y-2.5 text-xs text-zinc-600 pt-2 border-t border-zinc-100">
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-zinc-700 shrink-0" />
-                    <span>1 agent WhatsApp de test</span>
+                    <span>1 agent WhatsApp de test & 1 numéro</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-zinc-700 shrink-0" />
-                    <span>50 messages mensuels inclus</span>
+                    <span>10 réponses du bot IA / jour</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-zinc-700 shrink-0" />
-                    <span>Connexion par code de jumelage</span>
+                    <span>Vitrine Web & Boutique IA (jusqu'à 5 produits)</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-zinc-700 shrink-0" />
-                    <span>Support communautaire & BYOK</span>
+                    <span>Bouton de commande directe WhatsApp</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-zinc-700 shrink-0" />
+                    <span>Connexion Pairing Code sans QR code</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-zinc-700 shrink-0" />
+                    <span>Signature INNOICA sur chaque réponse</span>
                   </li>
                 </ul>
               </div>
@@ -877,36 +1248,68 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                   <p className="text-xs text-zinc-500 mt-1">Pour les professionnels gérant des requêtes et ventes WhatsApp.</p>
                 </div>
                 <div className="pt-2">
-                  <span className="text-3xl font-black text-zinc-950">
-                    {billingCycle === 'yearly' ? '3 150' : '3 500'} FCFA
-                  </span>
-                  <span className="text-xs text-zinc-500 ml-1">/ mois</span>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-3xl font-black text-zinc-950">
+                      {billingCycle === 'yearly' ? '3 150' : '3 500'} FCFA
+                    </span>
+                    <span className="text-xs text-zinc-500">/ mois</span>
+                  </div>
+                  {billingCycle === 'yearly' ? (
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[11px] font-semibold border border-emerald-200">
+                      <span>Facturé 37 800 FCFA / an</span>
+                      <span className="text-emerald-600 font-mono">(Économisez 4 200 FCFA)</span>
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-[11px] text-zinc-500 font-mono">
+                      Facturé 3 500 FCFA / mois • ou <strong>37 800 FCFA / an</strong> (-10%)
+                    </div>
+                  )}
                 </div>
                 <ul className="space-y-2.5 text-xs text-zinc-700 pt-2 border-t border-zinc-100">
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>Agent WhatsApp autonome illimité</span>
+                    <span>Jusqu'à 2 agents IA WhatsApp & 2 numéros</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>Transcription vocale Whisper intégrée</span>
+                    <span>Conversations & Réponses quotidiennes illimitées</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>Base de connaissances PDF & FAQ</span>
+                    <span>Compréhension vocale intelligente FR & EN incluse</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>Clés IA privées chiffrées (BYOK)</span>
+                    <span>Boutique Web & Site de vente (jusqu'à 50 articles)</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>Boîte de réception & reprise en 1 clic</span>
+                    <span>Téléversement direct d'images & carrousels</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>Commandes directes WhatsApp + enregistrement dashboard</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>Alertes WhatsApp instantanées des commandes au responsable</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>Groupes WhatsApp & modération anti-liens</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>Vision multimodale & base documentaire (PDF, Word, Excel)</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>Zéro signature publicitaire INNOICA</span>
                   </li>
                 </ul>
               </div>
               <Link
-                href="/register?plan=starter"
+                href="/register?plan=agent"
                 className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-white text-center transition-colors shadow-xs"
               >
                 Choisir INNOICA Agent
@@ -925,36 +1328,68 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                     <p className="text-xs text-zinc-500 mt-1">Pour les commerçants souhaitant une boutique en ligne et un agent synchronisé.</p>
                   </div>
                   <div className="pt-2">
-                    <span className="text-3xl font-black text-zinc-950">
-                      {billingCycle === 'yearly' ? '5 850' : '6 500'} FCFA
-                    </span>
-                    <span className="text-xs text-zinc-500 ml-1">/ mois</span>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-3xl font-black text-zinc-950">
+                        {billingCycle === 'yearly' ? '5 850' : '6 500'} FCFA
+                      </span>
+                      <span className="text-xs text-zinc-500">/ mois</span>
+                    </div>
+                    {billingCycle === 'yearly' ? (
+                      <div className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[11px] font-semibold border border-emerald-200">
+                        <span>Facturé 70 200 FCFA / an</span>
+                        <span className="text-emerald-600 font-mono">(Économisez 7 800 FCFA)</span>
+                      </div>
+                    ) : (
+                      <div className="mt-1 text-[11px] text-zinc-500 font-mono">
+                        Facturé 6 500 FCFA / mois • ou <strong>70 200 FCFA / an</strong> (-10%)
+                      </div>
+                    )}
                   </div>
                   <ul className="space-y-2.5 text-xs text-zinc-700 pt-2 border-t border-zinc-100">
                     <li className="flex items-center gap-2 font-medium text-zinc-900">
                       <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Toutes les fonctionnalités INNOICA Agent</span>
+                      <span>Tout le plan INNOICA Agent inclus</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Site e-commerce natif hébergé</span>
+                      <span>Jusqu'à 5 agents IA WhatsApp & 5 numéros</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Catalogue avec variantes (tailles, couleurs)</span>
+                      <span>Boutique en ligne & Produits illimités (CRUD complet)</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Panier & commandes clients</span>
+                      <span>Hero compact, Carrousels tactiles & constructeur visuel</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Alertes WhatsApp instantanées par commande</span>
+                      <span>Téléversement d'images direct & extraction de charte depuis le logo</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Gestion de stock instantanée en 1 clic</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Escalade intelligente au responsable avec réponse par WhatsApp</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Envoi automatique de photos d'articles similaires si rupture</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Aperçus de liens riches OpenGraph avec visuels de boutique</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Commandes directes WhatsApp & Panier e-commerce synchronisés</span>
                     </li>
                   </ul>
                 </div>
                 <Link
-                  href="/register?plan=pro"
+                  href="/register?plan=commerce"
                   className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-white text-center transition-colors shadow-xs"
                 >
                   Choisir INNOICA Commerce
@@ -984,20 +1419,28 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                 a: 'Non. INNOICA utilise la méthode moderne par Pairing Code (code de jumelage à 8 caractères). Vous saisissez votre numéro de téléphone et validez le code directement dans WhatsApp sur votre smartphone sans avoir besoin d’un deuxième écran.',
               },
               {
-                q: 'L’agent comprend-il les messages vocaux envoyés par les clients ?',
-                a: 'Oui. Le moteur Faster-Whisper est intégré directement à notre infrastructure. Il transcrit automatiquement les notes vocales en français et en anglais sans surcoût par minute.',
+                q: 'Comment l’agent fonctionne-t-il dans les groupes WhatsApp et la modération ?',
+                a: 'L’agent propose 3 modes d’intervention configurables par groupe : Intelligent (répond aux requêtes pertinentes posées dans le groupe), Sur invitation (@Agent ou mot-clé), et Silencieux (modération seule). Le filtre anti-liens permet de supprimer automatiquement les liens externes non autorisés et d’avertir les membres en infraction.',
               },
               {
-                q: 'Comment fonctionne la boutique e-commerce avec l’agent ?',
-                a: 'Votre boutique en ligne est hébergée directement sur INNOICA. Lorsque vous ajoutez ou modifiez des produits et des variantes (prix, tailles, stock), votre agent WhatsApp en a immédiatement connaissance et peut orienter les clients avec un lien de commande direct.',
+                q: 'Comment fonctionne la création de site web et les commandes en direct sur WhatsApp ?',
+                a: 'En quelques secondes, INNOICA génère votre boutique en ligne clé en main avec vos photos, votre logo et vos prix en FCFA. Dès qu’un client clique pour commander ou pose une question, votre agent IA WhatsApp prend le relais 24/7 pour enregistrer la commande dans votre dashboard et alerter instantanément votre numéro de réception.',
+              },
+              {
+                q: 'L’agent peut-il analyser des images et des fichiers (PDF, Excel, Word) ?',
+                a: 'Oui. Le moteur multimodal combine Cloudflare Llama 3.2 11B et Google Gemini pour analyser instantanément les reçus et photos transmis sur WhatsApp. Vos documents d’entreprise (PDF, fichiers Word DOCX et grilles Excel XLSX) sont vectorisés pour des réponses RAG ultra-rapides et précises.',
+              },
+              {
+                q: 'L’agent comprend-il les messages vocaux envoyés par les clients ?',
+                a: 'Oui. Le moteur Faster-Whisper est intégré directement à notre infrastructure souveraine. Il transcrit automatiquement les notes vocales en français et en anglais sans aucun surcoût par minute.',
               },
               {
                 q: 'Puis-je reprendre la main en direct sur une discussion ?',
-                a: 'Oui. Depuis votre boîte de réception unifiée, un simple bouton vous permet de désactiver l’agent sur une conversation précise et de répondre directement à votre client.',
+                a: 'Oui. Depuis votre boîte de réception unifiée, un simple bouton vous permet de désactiver temporairement l’agent sur une conversation précise et de répondre vous-même directement à votre client.',
               },
               {
                 q: 'Quels sont les moyens de paiement acceptés pour l’abonnement ?',
-                a: 'Nous acceptons Orange Money Cameroun, MTN Mobile Money et les cartes bancaires internationales (Visa, Mastercard). Les transactions sont en FCFA sans frais de change.',
+                a: 'Nous acceptons Orange Money Cameroun, MTN Mobile Money et les cartes bancaires internationales (Visa, Mastercard). Les forfaits annuels bénéficient d’une remise directe de 10% (37 800 FCFA/an pour Agent, 70 200 FCFA/an pour Commerce).',
               },
             ].map((faq, idx) => {
               const isOpen = openFaq === idx;

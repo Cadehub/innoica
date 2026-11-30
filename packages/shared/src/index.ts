@@ -74,3 +74,57 @@ export {
   WhatsAppChannelConfigSchema,
 } from './schemas/whatsapp-community';
 export * from './schemas/whatsapp-community';
+export * from './types/automation-engine';
+export {
+  toolNameRegex,
+  cronExpressionRegex,
+  FORBIDDEN_TOOL_NAMES,
+  isSafeToolName,
+  hasForbiddenArgKeysDeep,
+  executionStatusSchema,
+  interlocutorRoleSchema,
+  executionActorRoleSchema,
+  processStatusSchema,
+  processTriggerTypeSchema,
+  pendingWaitStatusSchema,
+  expectedResponseTypeSchema,
+  automationToolCategorySchema,
+  automationApprovalStatusSchema,
+  internalTaskPrioritySchema,
+  internalTaskStatusSchema,
+  executionEventTypeSchema,
+  actionLedgerStatusSchema,
+  interpretResponseStatusSchema,
+  routeEventActionSchema,
+  processTriggerSpecSchema,
+  processActorSpecSchema,
+  processConditionSpecSchema,
+  processTimeoutPolicySchema,
+  processDefinitionSpecSchema,
+  pendingWaitContextSchema,
+  toolDefinitionMetadataSchema,
+  reactStepDecisionSchema,
+  automationApprovalSchema,
+  internalTaskSchema,
+  executionEventSchema,
+  actionLedgerEntrySchema,
+  naturalLanguageInterpretMessageSchema,
+  naturalLanguageInterpretRequestSchema,
+  naturalLanguageInterpretResponseSchema,
+  routeEventRequestSchema,
+  routeEventResponseSchema,
+  approvalResolutionInputSchema,
+  executionActionInputSchema,
+  createProcessInputSchema,
+  startExecutionInputSchema,
+} from './schemas/automation-engine';
+export * from './schemas/campaigns';
+export * from './types/campaigns';
+export * from './types/documents';
+export {
+  DEFAULT_KNOWLEDGE_METADATA,
+  serializeKnowledgeMetadata,
+  parseKnowledgeMetadata,
+  isKnowledgeChunkAllowedForConversation,
+} from './knowledge/metadata';
+export type { ParsedKnowledgeMetadata } from './knowledge/metadata';

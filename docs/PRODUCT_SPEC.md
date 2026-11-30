@@ -62,3 +62,49 @@ Six modèles sont disponibles via un moteur d'exécution unique :
 4. **Appairage WhatsApp (`/whatsapp`)** : Saisie du numéro E.164 (indicatif +237 Cameroun par défaut) et génération d'un code à 8 caractères via Baileys.
 5. **Inbox WhatsApp Web (`/conversations`)** : Interface pleine hauteur `100dvh` en 3 colonnes (liste + recherche/filtres, fil de discussion + compositeur auto-extensible, panneau d'inspection contextuel rétractable).
 6. **Abonnement & Paiement Cameroun (`/subscription`)** : Déclaration de paiement Orange Money, MTN MoMo ou virement avec validation Super Admin dans `/admin`.
+
+---
+
+## 5. Spécifications des Évolutions v2.2 — Groupes, Vision, Documents & Campagnes
+
+### 5.1 Configuration Modulaire des Fonctionnalités par Groupe
+Chaque groupe WhatsApp dispose d'une configuration personnalisable (`whatsapp_group_configs`) héritant des paramètres globaux de l'agent avec surcharges locales :
+- **Toggles modulaires** : `feature_conversational_intelligence`, `feature_moderation`, `feature_anti_link`, `feature_image_analysis`, `feature_document_analysis`.
+- **Modes d'intervention** :
+  - **Mode 1 : Intelligent (défaut)** : L'agent intervient spontanément sur les questions générales pertinentes pour son rôle et son catalogue, tout en respectant une cadence anti-spam (délai minimal de 25s entre deux interventions spontanées) et en filtrant les conversations privées entre membres et les bruits.
+  - **Mode 2 : Sur invitation** : L'agent n'intervient que lorsqu'il est explicitement mentionné ou cité (`@numéro_bot` ou réponse citée).
+  - **Mode 3 : Silencieux** : L'agent n'intervient jamais sur le plan conversationnel (seule la modération reste active si cochée).
+- **Modération automatique & Sanctions progressives** :
+  - Détection et suppression des liens non autorisés avec whitelist administrateurs/propriétaire.
+  - Détection du marketing non sollicité et du contenu toxique.
+  - Avertissements automatiques avec compteur (`group_participant_infractions`) et auto-kick optionnel à `max_warnings`.
+  - Historisation complète dans `group_moderation_logs`.
+
+### 5.2 Moteur de Vision Multi-Fournisseurs (`VisionService`)
+- **Fournisseur principal** : Cloudflare Workers AI (`@cf/meta/llama-3.2-11b-vision-instruct`).
+- **Fournisseur de repli (Fallback)** : Google Gemini API (`gemini-2.5-flash-image` / `gemini-flash-latest`).
+- **Déduplication & Performance** : Cache SHA-256 en mémoire (TTL 24h) pour éviter les re-traitements d'images identiques.
+- **Directives anti-hallucination strictes** : Interdiction d'inventer des prix, des stocks ou des promotions absents des connaissances autorisées.
+- **Suivi des consommations** : Enregistrement dans `media_usage_logs`.
+
+### 5.3 Compréhension Documentaire Sécurisée (`DocumentService`)
+- **Formats supportés** : PDF (`pdf-parse`), DOCX (XML `word/document.xml`), XLSX (XML `sharedStrings.xml` / `sheet1.xml`), TXT et CSV.
+- **Traitement en mémoire** : Limite stricte de 10 Mo par document, troncature sécurisée à 100 000 caractères (~25 000 tokens).
+- **Comportement de clarification polie** : Lorsqu'un document est envoyé sans texte d'accompagnement, l'agent envoie une réponse de courtoisie demandant précisément ce que l'utilisateur souhaite analyser ou extraire du document.
+
+### 5.4 Inbox WhatsApp Unifiée
+- **Réponses citées (Quoted Messages)** : Prise en charge bidirectionnelle de `contextInfo.stanzaId` et `participant`. L'opérateur peut citer un message précis avec bandeau de prévisualisation et annulation rapide.
+- **Organisation par Tags** :
+  - **Tags de contacts** (`contact_tags`, `contact_tag_mappings`) : Classification des clients (VIP, Prospect, Support, etc.).
+  - **Tags de messages** (`message_tags`, `message_tag_mappings`) : Signalement des urgences ou typologies de messages.
+  - **Interdiction formelle des notes privées** : Respect strict de la souveraineté et de la simplicité des données.
+
+### 5.5 Campagnes de Diffusion Groupée (Broadcast Campaigns)
+- **Ciblage flexible** : Tous les contacts ou filtrage précis par tags de contact.
+- **Variables dynamiques** : Remplacement automatique de `{nom}`, `{entreprise}`, `{date}` avec valeurs de repli (fallbacks).
+- **File d'attente anti-spam** : Temporisation réglable (5s à 60s, défaut 10s) pour éviter les blocages de session WhatsApp.
+- **Message test** : Envoi de prévisualisation réelle sur un numéro de test avant déclenchement.
+- **Gestion de la conformité (Opt-Out)** : Table `opt_out_contacts` excluant automatiquement les contacts ayant demandé l'arrêt des messages.
+- **Résilience** : En cas de déconnexion de l'appareil WhatsApp, la campagne est automatiquement mise en pause avec message explicatif sans perte d'état.
+
+

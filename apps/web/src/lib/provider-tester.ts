@@ -36,7 +36,7 @@ export async function validateProviderApiKey(
           method: 'GET',
           headers: {
             Authorization: `Bearer ${cleanKey}`,
-            'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'https://agents.innoica.com',
+            'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services',
             'X-Title': 'Innoica Agent Studio',
           },
           signal: controller.signal,

@@ -19,6 +19,7 @@ export type OrderStatus =
 
 export type StoreBuilderSectionType =
   | 'hero'
+  | 'carousel'
   | 'catalog_grid'
   | 'features_banner'
   | 'about'
@@ -71,6 +72,7 @@ export interface StoreSettings {
   banner_url: string | null;
   theme_color: string;
   currency: string;
+  whatsapp_phone?: string | null;
   is_active: boolean;
   builder_layout: StoreBuilderLayout;
   created_at: string;

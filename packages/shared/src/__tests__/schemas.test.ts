@@ -23,6 +23,7 @@ describe('Zod Validation Schemas', () => {
 
     it('should properly normalize phone numbers for Baileys', () => {
       expect(normalizePhoneNumberForBaileys('+237 691-23-45-67')).toBe('237691234567');
+      expect(normalizePhoneNumberForBaileys('695923604')).toBe('237695923604');
       expect(normalizePhoneNumberForBaileys('+33 6 12 34 56 78')).toBe('33612345678');
     });
   });

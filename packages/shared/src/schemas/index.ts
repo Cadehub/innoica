@@ -19,7 +19,15 @@ export const internationalPhoneSchema = z
  * Normalisation d'un numéro pour l'API Baileys (uniquement chiffres)
  */
 export function normalizePhoneNumberForBaileys(phone: string): string {
-  return phone.replace(/[^0-9]/g, '');
+  let digits = phone.replace(/[^0-9]/g, '');
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+  // Format local Cameroun : 9 chiffres commençant par 6 ou 2 -> préfixe 237
+  if (digits.length === 9 && (digits.startsWith('6') || digits.startsWith('2'))) {
+    digits = `237${digits}`;
+  }
+  return digits;
 }
 
 /**
@@ -81,12 +89,26 @@ export const requestPairingCodeSchema = z.object({
 });
 
 /**
+ * Schéma pour les métadonnées de portée et de contexte des connaissances
+ */
+export const knowledgeMetadataSchema = z.object({
+  scope: z.enum(['all', 'direct', 'groups']).default('all'),
+  targetGroupJids: z.array(z.string()).default([]),
+  usageContext: z.string().trim().max(2000).optional().default(''),
+  purpose: z.enum(['general', 'group_management', 'training', 'deep_research']).default('general'),
+});
+
+/**
  * Schéma pour l'ajout d'une FAQ dans la base de connaissances
  */
 export const knowledgeFaqSchema = z.object({
   agentId: z.string().uuid(),
   question: z.string().trim().min(3, 'La question est trop courte').max(300),
   answer: z.string().trim().min(3, 'La réponse est trop courte').max(3000),
+  scope: z.enum(['all', 'direct', 'groups']).default('all').optional(),
+  targetGroupJids: z.array(z.string()).default([]).optional(),
+  usageContext: z.string().trim().max(2000).optional().default(''),
+  purpose: z.enum(['general', 'group_management', 'training', 'deep_research']).default('general').optional(),
 });
 
 /**
@@ -102,6 +124,10 @@ export const knowledgeUrlSchema = z.object({
     .refine((val) => val.startsWith('http://') || val.startsWith('https://'), {
       message: 'Seuls les protocoles HTTP et HTTPS sont autorisés',
     }),
+  scope: z.enum(['all', 'direct', 'groups']).default('all').optional(),
+  targetGroupJids: z.array(z.string()).default([]).optional(),
+  usageContext: z.string().trim().max(2000).optional().default(''),
+  purpose: z.enum(['general', 'group_management', 'training', 'deep_research']).default('general').optional(),
 });
 
 /**
@@ -182,3 +208,4 @@ export const changeControlModeSchema = z.object({
 
 export * from './ecommerce';
 export * from './whatsapp-community';
+export * from './campaigns';

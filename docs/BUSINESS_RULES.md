@@ -60,7 +60,7 @@ Définis en base PostgreSQL (`public.plans` + `public.app_commercial_settings`) 
 ## 3. Signature Publicitaire Automatique (Plan Free Uniquement)
 
 - Gérée exclusivement côté serveur dans `services/ai-runtime` et `/api/agents/[id]` (mode test) via `applyPlanWatermark`.
-- Utilise le domaine configuré dans `app_commercial_settings.official_domain` (`https://agents.innoica.com` par défaut) et les modèles FR/EN administrables.
+- Utilise le domaine configuré dans `app_commercial_settings.official_domain` (`https://innoica.cbservices.services` par défaut) et les modèles FR/EN administrables.
 - Fonction **idempotente** : ne duplique jamais la signature si elle est déjà présente.
 - Strictement désactivée (`hasWatermark = false`) dès que le workspace possède un abonnement `starter` actif.
 

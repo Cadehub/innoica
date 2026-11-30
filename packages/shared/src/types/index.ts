@@ -2,7 +2,7 @@
 // INNOICA WhatsApp Agents v2.0 — Core Domain Types
 // ====================================================================
 
-export type UserRole = 'owner' | 'admin' | 'member';
+export type UserRole = 'owner' | 'admin' | 'member' | 'agent';
 
 export interface Profile {
   id: string;
@@ -57,7 +57,7 @@ export type VoiceProcessingStatus =
   | 'completed'
   | 'failed';
 
-export type MessageType = 'text' | 'audio' | 'image';
+export type MessageType = 'text' | 'audio' | 'image' | 'document';
 
 export type SensitiveActionType =
   | 'order'
@@ -81,6 +81,8 @@ export interface VoiceMessageMetadata {
   clarificationPrompt?: string | null;
   blockedReason?: 'free_plan' | 'no_speech' | 'unsupported' | 'processing_error' | null;
   errorCode?: string | null;
+  audioDataUrl?: string | null;
+  mediaUrl?: string | null;
 }
 
 export interface ImageMessageMetadata {
@@ -90,6 +92,8 @@ export interface ImageMessageMetadata {
   isVisionSupported?: boolean;
   processingStatus?: 'completed' | 'unsupported_model' | 'corrupted' | 'failed';
   errorCode?: string | null;
+  dataUrl?: string | null;
+  mediaUrl?: string | null;
 }
 
 export interface ClarificationState {
@@ -279,6 +283,16 @@ export type KnowledgeSourceType = 'faq' | 'pdf' | 'txt' | 'url';
 
 export type KnowledgeStatus = 'pending' | 'processing' | 'ready' | 'error';
 
+export type KnowledgeScope = 'all' | 'direct' | 'groups';
+export type KnowledgePurpose = 'general' | 'group_management' | 'training' | 'deep_research';
+
+export interface KnowledgeMetadata {
+  scope: KnowledgeScope;
+  targetGroupJids: string[];
+  purpose: KnowledgePurpose;
+  usageContext: string;
+}
+
 export interface KnowledgeSource {
   id: string;
   agent_id: string;
@@ -289,6 +303,10 @@ export interface KnowledgeSource {
   raw_content: string | null;
   status: KnowledgeStatus;
   error_message: string | null;
+  scope?: KnowledgeScope;
+  target_group_jids?: string[];
+  usage_context?: string | null;
+  purpose?: KnowledgePurpose;
   created_at: string;
   updated_at: string;
 }
@@ -349,6 +367,10 @@ export interface Message {
   message_type?: MessageType;
   voice_metadata?: VoiceMessageMetadata | null;
   image_metadata?: ImageMessageMetadata | null;
+  document_metadata?: import('./documents').DocumentMessageMetadata | null;
+  quoted_message_id?: string | null;
+  quoted_content?: string | null;
+  quoted_sender?: string | null;
   content: string;
   delivery_status: DeliveryStatus;
   created_at: string;
@@ -377,3 +399,7 @@ export interface ExecutionLog {
 
 export * from './ecommerce';
 export * from './whatsapp-community';
+export * from './automation-engine';
+export * from './campaigns';
+export * from './documents';
+

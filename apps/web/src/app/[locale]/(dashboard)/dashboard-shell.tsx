@@ -20,6 +20,8 @@ import {
   PanelLeftOpen,
   Globe,
   ShoppingBag,
+  Zap,
+  Megaphone,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { PWAInstaller } from '@/components/pwa-installer';
@@ -57,16 +59,19 @@ export function DashboardShell({
   const pathname = usePathname();
   const router = useRouter();
 
-  const isInboxRoute = pathname.includes('/conversations');
+  const isFullHeightRoute = pathname.includes('/conversations');
 
   const navItems = [
     { href: '/dashboard', label: locale === 'en' ? 'Overview' : "Vue d'ensemble", icon: LayoutDashboard },
     { href: '/agents', label: locale === 'en' ? 'Agents' : 'Mes Agents', icon: Bot },
     { href: '/conversations', label: 'Inbox WhatsApp', icon: MessageSquare },
     { href: '/whatsapp', label: locale === 'en' ? 'WhatsApp Links' : 'Connexions WA', icon: Smartphone },
-    ...(isStoreModuleEnabled
-      ? [{ href: '/store', label: locale === 'en' ? 'My Store' : 'Ma boutique', icon: ShoppingBag }]
-      : []),
+    {
+      href: '/store',
+      label: locale === 'en' ? 'Website & Store' : 'Site Web & Boutique',
+      icon: Globe,
+      badge: 'IA',
+    },
     { href: '/knowledge', label: locale === 'en' ? 'Knowledge' : 'Connaissances', icon: BookOpen },
     { href: '/ai-credentials', label: locale === 'en' ? 'AI Keys (BYOK)' : 'Clés IA (BYOK)', icon: Sparkles },
     { href: '/subscription', label: locale === 'en' ? 'Plan & Quotas' : 'Abonnement', icon: CreditCard },
@@ -83,10 +88,18 @@ export function DashboardShell({
   return (
     <div className="h-[100dvh] w-full overflow-hidden bg-[#fafafb] flex flex-col lg:flex-row antialiased">
       {/* Mobile Header */}
-      <header className="lg:hidden shrink-0 z-40 flex h-14 items-center justify-between border-b border-zinc-200/80 bg-white px-4">
-        <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <BrandLogo size="sm" />
-        </Link>
+      <header className="lg:hidden shrink-0 z-40 flex h-14 items-center justify-between border-b border-zinc-200/80 bg-white px-3 sm:px-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Link href="/dashboard" className="flex items-center gap-2 shrink-0">
+            <BrandLogo size="sm" />
+          </Link>
+          {currentWorkspace && (
+            <div className="hidden xs:flex items-center gap-1.5 rounded-md bg-zinc-50 px-2 py-0.5 border border-zinc-200/60 text-[11px] text-zinc-600 truncate max-w-[130px] sm:max-w-[200px]">
+              <Building2 className="h-3 w-3 text-zinc-400 shrink-0" />
+              <span className="truncate">{currentWorkspace.name}</span>
+            </div>
+          )}
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <span
@@ -101,10 +114,10 @@ export function DashboardShell({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-100 transition-colors cursor-pointer shrink-0"
+            className="flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 active:bg-zinc-200 transition-colors cursor-pointer shrink-0"
             aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
           >
-            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </header>
@@ -162,10 +175,10 @@ export function DashboardShell({
             <button
               type="button"
               onClick={closeMobileMenu}
-              className="lg:hidden p-1.5 rounded-md text-zinc-400 hover:bg-zinc-100 shrink-0"
+              className="lg:hidden h-10 w-10 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 transition-colors shrink-0"
               aria-label="Fermer le menu"
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5" />
             </button>
           </div>
 
@@ -203,10 +216,10 @@ export function DashboardShell({
                   href={item.href}
                   onClick={closeMobileMenu}
                   title={sidebarCollapsed ? item.label : undefined}
-                  className={`flex items-center rounded-lg text-xs transition-colors min-h-[36px] ${
+                  className={`flex items-center rounded-lg text-xs transition-colors min-h-[44px] sm:min-h-[36px] ${
                     sidebarCollapsed
-                      ? 'lg:justify-center lg:px-0 lg:w-full px-2.5 py-2 gap-2.5'
-                      : 'px-2.5 py-2 gap-2.5'
+                      ? 'lg:justify-center lg:px-0 lg:w-full px-3 py-2 sm:px-2.5 sm:py-2 gap-2.5'
+                      : 'px-3 py-2 sm:px-2.5 sm:py-2 gap-2.5'
                   } ${
                     isActive
                       ? 'bg-zinc-100 text-zinc-900 font-medium'
@@ -218,7 +231,16 @@ export function DashboardShell({
                       isActive ? 'text-zinc-900' : 'text-zinc-400'
                     }`}
                   />
-                  {!sidebarCollapsed && <span className="truncate min-w-0">{item.label}</span>}
+                  {!sidebarCollapsed && (
+                    <div className="flex items-center justify-between flex-1 min-w-0">
+                      <span className="truncate min-w-0">{item.label}</span>
+                      {'badge' in item && item.badge && (
+                        <span className="ml-1 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase rounded bg-zinc-900 text-white shrink-0">
+                          {item.badge}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </Link>
               );
             })}
@@ -234,10 +256,10 @@ export function DashboardShell({
                   href="/admin"
                   onClick={closeMobileMenu}
                   title="Panel Super Admin"
-                  className={`flex items-center rounded-lg text-xs transition-colors min-h-[36px] ${
+                  className={`flex items-center rounded-lg text-xs transition-colors min-h-[44px] sm:min-h-[36px] ${
                     sidebarCollapsed
-                      ? 'lg:justify-center lg:px-0 lg:w-full px-2.5 py-2 gap-2.5'
-                      : 'px-2.5 py-2 gap-2.5'
+                      ? 'lg:justify-center lg:px-0 lg:w-full px-3 py-2 sm:px-2.5 sm:py-2 gap-2.5'
+                      : 'px-3 py-2 sm:px-2.5 sm:py-2 gap-2.5'
                   } ${
                     pathname.includes('/admin')
                       ? 'bg-zinc-900 text-white font-medium'
@@ -268,10 +290,10 @@ export function DashboardShell({
                   : 'Switch to English'
                 : undefined
             }
-            className={`flex items-center rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer transition-colors ${
+            className={`flex items-center rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer transition-colors min-h-[44px] sm:min-h-[36px] ${
               sidebarCollapsed
-                ? 'lg:h-8 lg:w-8 lg:justify-center lg:p-0 w-full px-3 py-1.5 justify-between'
-                : 'w-full px-3 py-1.5 justify-between gap-2'
+                ? 'lg:h-8 lg:w-8 lg:justify-center lg:p-0 w-full px-3 py-2 justify-between'
+                : 'w-full px-3 py-2 justify-between gap-2'
             }`}
           >
             <span className="flex items-center gap-1.5 shrink-0">
@@ -286,16 +308,16 @@ export function DashboardShell({
           </button>
 
           {!sidebarCollapsed && (
-            <div className="flex items-center justify-center gap-2.5 text-[10px] text-zinc-400 py-1 border-y border-zinc-100 my-1 font-medium">
-              <Link href="/privacy" className="hover:text-zinc-700 transition-colors">
+            <div className="flex items-center justify-center gap-2.5 text-[10px] text-zinc-400 py-1.5 border-y border-zinc-100 my-1 font-medium">
+              <Link href="/privacy" className="hover:text-zinc-700 transition-colors py-1">
                 {locale === 'en' ? 'Privacy' : 'Confidentialité'}
               </Link>
               <span>•</span>
-              <Link href="/terms" className="hover:text-zinc-700 transition-colors">
+              <Link href="/terms" className="hover:text-zinc-700 transition-colors py-1">
                 {locale === 'en' ? 'Terms' : 'CGU'}
               </Link>
               <span>•</span>
-              <Link href="/legal" className="hover:text-zinc-700 transition-colors">
+              <Link href="/legal" className="hover:text-zinc-700 transition-colors py-1">
                 {locale === 'en' ? 'Legal' : 'Légal'}
               </Link>
             </div>
@@ -330,7 +352,7 @@ export function DashboardShell({
               <button
                 type="submit"
                 title={locale === 'en' ? 'Sign out' : 'Déconnexion'}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer flex items-center justify-center shrink-0 transition-colors"
+                className="h-10 w-10 min-h-[44px] min-w-[44px] rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer flex items-center justify-center shrink-0 transition-colors"
               >
                 <LogOut className="h-4 w-4 shrink-0" />
               </button>
@@ -339,16 +361,16 @@ export function DashboardShell({
         </div>
       </aside>
 
-      {/* Main Content Area: Inbox takes 100% height with internal column scroll; other views scroll internally */}
+      {/* Main Content Area: Inbox & Operator take 100% height with internal column scroll; other views scroll internally */}
       <main
         className={`flex-1 min-w-0 min-h-0 flex flex-col ${
-          isInboxRoute ? 'overflow-hidden' : 'overflow-y-auto studio-scroll'
+          isFullHeightRoute ? 'overflow-hidden' : 'overflow-y-auto studio-scroll'
         }`}
       >
-        {isInboxRoute ? (
+        {isFullHeightRoute ? (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
         ) : (
-          <div className="px-4 py-5 sm:px-6 sm:py-6 lg:p-8 max-w-7xl 2xl:max-w-(--breakpoint-2xl) mx-auto w-full">
+          <div className="px-3 py-4 sm:px-6 sm:py-6 lg:p-8 max-w-7xl 2xl:max-w-(--breakpoint-2xl) mx-auto w-full">
             {children}
           </div>
         )}

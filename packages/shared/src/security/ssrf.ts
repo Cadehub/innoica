@@ -205,7 +205,7 @@ export async function safeFetchPublicUrl(
   const maxBytes = options?.maxBytes ?? 5 * 1024 * 1024;
   const maxRedirects = options?.maxRedirects ?? 5;
   const userAgent =
-    options?.userAgent ?? 'INNOICA-Knowledge-Crawler/2.0 (+https://agents.innoica.com)';
+    options?.userAgent ?? 'INNOICA-Knowledge-Crawler/2.0 (+https://innoica.cbservices.services)';
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);

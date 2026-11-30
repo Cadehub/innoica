@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server';
 const patchConversationSchema = z.object({
   conversationId: z.string().uuid(),
   controlMode: changeControlModeSchema.shape.controlMode.optional(),
+  mode: z.enum(['ai_active', 'human_takeover', 'paused']).optional(),
   internalNotes: z.string().max(4000).optional(),
   markRead: z.boolean().optional(),
   reason: z.string().trim().max(300).optional(),
@@ -19,7 +20,8 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ success: false, error: 'Données invalides' }, { status: 400 });
     }
 
-    const { conversationId, controlMode, internalNotes, markRead, reason } = parseRes.data;
+    const { conversationId, controlMode, mode, internalNotes, markRead, reason } = parseRes.data;
+    const effectiveControlMode = controlMode || mode;
     const supabase = await createClient();
     const {
       data: { user },
@@ -41,7 +43,7 @@ export async function PATCH(request: Request) {
 
     const nowIso = new Date().toISOString();
     const updates: Record<string, any> = { updated_at: nowIso };
-    if (controlMode) updates.control_mode = controlMode;
+    if (effectiveControlMode) updates.control_mode = effectiveControlMode;
     if (internalNotes !== undefined) updates.internal_notes = internalNotes;
     if (markRead) updates.unread_count = 0;
 
@@ -56,15 +58,15 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ success: false, error: updateErr.message }, { status: 500 });
     }
 
-    if (controlMode && controlMode !== existing.control_mode) {
-      if (controlMode === 'human_takeover') {
+    if (effectiveControlMode && effectiveControlMode !== existing.control_mode) {
+      if (effectiveControlMode === 'human_takeover') {
         await supabase.from('human_handoffs').insert({
           conversation_id: conversationId,
           operator_id: user.id,
           reason: reason || 'Prise en main manuelle (Inbox)',
           started_at: nowIso,
         });
-      } else if (existing.control_mode === 'human_takeover' && controlMode === 'ai_active') {
+      } else if (existing.control_mode === 'human_takeover' && effectiveControlMode === 'ai_active') {
         await supabase
           .from('human_handoffs')
           .update({ ended_at: nowIso })

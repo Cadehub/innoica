@@ -41,22 +41,69 @@ export async function GET(req: NextRequest) {
     // Si worker temporairement inaccessible, continuer avec les configs locales
   }
 
-  // 3. Fusionner
+  // 3. Fusionner les groupes en direct et les configurations enregistrées
+  const seenJids = new Set<string>();
+
   const mergedGroups = liveGroups.map((g: any) => {
+    seenJids.add(g.id);
     const saved = savedConfigs?.find((sc) => sc.group_jid === g.id);
     return {
       group_jid: g.id,
-      group_name: g.subject || 'Groupe sans nom',
+      group_name: g.subject || saved?.group_name || 'Groupe sans nom',
       size: g.size || g.participantsCount || 0,
       isBotAdmin: g.isBotAdmin || false,
       desc: g.desc || '',
       is_active: saved?.is_active ?? false,
-      monitor_mode: saved?.monitor_mode || 'mentions_only',
+      monitor_mode: saved?.monitor_mode || 'intelligent',
       keywords: saved?.keywords || [],
       custom_instructions: saved?.custom_instructions || '',
       allow_admin_actions: saved?.allow_admin_actions || false,
+      feature_conversational_intelligence: saved?.feature_conversational_intelligence ?? true,
+      feature_moderation: saved?.feature_moderation ?? true,
+      feature_anti_link: saved?.feature_anti_link ?? true,
+      feature_image_analysis: saved?.feature_image_analysis ?? true,
+      feature_document_analysis: saved?.feature_document_analysis ?? true,
+      allowed_link_senders: saved?.allowed_link_senders || [],
+      moderation_rules: saved?.moderation_rules || {
+        block_links: true,
+        block_ads: true,
+        block_toxicity: true,
+        max_warnings: 3,
+        auto_kick: false,
+      },
     };
   });
+
+  // Ajouter les configurations enregistrées qui ne figurent pas dans liveGroups
+  for (const saved of savedConfigs || []) {
+    if (!seenJids.has(saved.group_jid)) {
+      mergedGroups.push({
+        group_jid: saved.group_jid,
+        group_name: saved.group_name || 'Groupe WhatsApp',
+        size: 0,
+        isBotAdmin: false,
+        desc: '',
+        is_active: saved.is_active ?? false,
+        monitor_mode: saved.monitor_mode || 'intelligent',
+        keywords: saved.keywords || [],
+        custom_instructions: saved.custom_instructions || '',
+        allow_admin_actions: saved.allow_admin_actions || false,
+        feature_conversational_intelligence: saved.feature_conversational_intelligence ?? true,
+        feature_moderation: saved.feature_moderation ?? true,
+        feature_anti_link: saved.feature_anti_link ?? true,
+        feature_image_analysis: saved.feature_image_analysis ?? true,
+        feature_document_analysis: saved.feature_document_analysis ?? true,
+        allowed_link_senders: saved.allowed_link_senders || [],
+        moderation_rules: saved.moderation_rules || {
+          block_links: true,
+          block_ads: true,
+          block_toxicity: true,
+          max_warnings: 3,
+          auto_kick: false,
+        },
+      });
+    }
+  }
 
   return NextResponse.json({ groups: mergedGroups });
 }
@@ -101,6 +148,13 @@ export async function POST(req: NextRequest) {
           custom_instructions: parsed.data.custom_instructions || null,
           allow_admin_actions: parsed.data.allow_admin_actions,
           allowed_participants: parsed.data.allowed_participants,
+          feature_conversational_intelligence: parsed.data.feature_conversational_intelligence,
+          feature_moderation: parsed.data.feature_moderation,
+          feature_anti_link: parsed.data.feature_anti_link,
+          feature_image_analysis: parsed.data.feature_image_analysis,
+          feature_document_analysis: parsed.data.feature_document_analysis,
+          allowed_link_senders: parsed.data.allowed_link_senders,
+          moderation_rules: parsed.data.moderation_rules,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'agent_id,group_jid' }

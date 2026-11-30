@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ShoppingBag, Check } from 'lucide-react';
+import { ShoppingBag, Check, MessageCircle } from 'lucide-react';
 import { useCart } from './cart-context';
 import { formatPriceXaf } from '@/lib/utils';
 import { StockBadge } from './stock-badge';
@@ -25,12 +25,16 @@ interface ProductCardProps {
   product: ProductCardData;
   storeSlug: string;
   themeColor?: string;
+  whatsappPhone?: string | null;
+  orderMode?: string;
 }
 
 export function ProductCard({
   product,
   storeSlug,
   themeColor = '#25D366',
+  whatsappPhone,
+  orderMode,
 }: ProductCardProps) {
   const { addItem } = useCart();
   const [added, setAdded] = React.useState(false);
@@ -51,6 +55,23 @@ export function ProductCard({
     e.preventDefault();
     e.stopPropagation();
     if (isOutOfStock || product.has_variants) return;
+
+    if (orderMode === 'whatsapp_direct') {
+      const rawDigits = (whatsappPhone || '').replace(/\D/g, '');
+      const cleanPhone =
+        rawDigits.length === 9 && (rawDigits.startsWith('6') || rawDigits.startsWith('2'))
+          ? `237${rawDigits}`
+          : rawDigits;
+
+      const waMsg = encodeURIComponent(
+        `Bonjour, je souhaite commander : ${product.title} (${formatPriceXaf(product.base_price_xaf)}). Est-il disponible ?`
+      );
+      const waUrl = cleanPhone
+        ? `https://wa.me/${cleanPhone}?text=${waMsg}`
+        : `https://wa.me/?text=${waMsg}`;
+      window.open(waUrl, '_blank');
+      return;
+    }
 
     addItem({
       productId: product.id,
@@ -169,6 +190,11 @@ export function ProductCard({
               </>
             ) : isOutOfStock ? (
               <span>Épuisé</span>
+            ) : orderMode === 'whatsapp_direct' ? (
+              <>
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>Commander</span>
+              </>
             ) : (
               <>
                 <ShoppingBag className="h-3.5 w-3.5" />

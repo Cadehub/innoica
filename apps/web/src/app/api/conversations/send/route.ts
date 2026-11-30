@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 const sendSchema = z.object({
   conversationId: z.string().uuid(),
   content: z.string().min(1).max(4000),
+  quotedMessageId: z.string().optional().nullable(),
 });
 
 export async function POST(request: Request) {
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Données invalides' }, { status: 400 });
     }
 
-    const { conversationId, content } = parseRes.data;
+    const { conversationId, content, quotedMessageId } = parseRes.data;
     const supabase = await createClient();
     const {
       data: { user },
@@ -33,6 +34,24 @@ export async function POST(request: Request) {
 
     if (convErr || !conversation) {
       return NextResponse.json({ success: false, error: 'Conversation introuvable' }, { status: 404 });
+    }
+
+    let quotedContent: string | null = null;
+    let quotedSender: string | null = null;
+    let waQuotedMessageId: string | null = null;
+
+    if (quotedMessageId) {
+      const { data: quotedMsg } = await supabase
+        .from('messages')
+        .select('id, wa_message_id, content, sender_type')
+        .eq('id', quotedMessageId)
+        .single();
+
+      if (quotedMsg) {
+        quotedContent = quotedMsg.content ? quotedMsg.content.slice(0, 300) : null;
+        quotedSender = quotedMsg.sender_type || null;
+        waQuotedMessageId = quotedMsg.wa_message_id || null;
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -84,7 +103,11 @@ export async function POST(request: Request) {
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ toPhone, text: content.trim() }),
+            body: JSON.stringify({
+              toPhone,
+              text: content.trim(),
+              quotedMessageId: waQuotedMessageId || quotedMessageId || undefined,
+            }),
             signal: controller.signal,
           }
         );
@@ -107,6 +130,9 @@ export async function POST(request: Request) {
         wa_message_id: waMessageId,
         sender_type: 'human',
         content: content.trim(),
+        quoted_message_id: quotedMessageId || null,
+        quoted_content: quotedContent,
+        quoted_sender: quotedSender,
         delivery_status: workerDelivered ? 'sent' : 'pending',
         created_at: nowIso,
       })

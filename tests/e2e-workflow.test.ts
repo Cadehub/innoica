@@ -133,7 +133,7 @@ describe('INNOICA WhatsApp Agents v2.0 — End-to-End System Invariants', () => 
       expect(PLAN_CATALOG.free.priceYearly).toBe(0);
       expect(PLAN_CATALOG.free.maxAgents).toBe(1);
       expect(PLAN_CATALOG.free.maxConnections).toBe(1);
-      expect(PLAN_CATALOG.free.maxDailyNewConversations).toBe(5);
+      expect(PLAN_CATALOG.free.maxDailyNewConversations).toBeNull();
       expect(PLAN_CATALOG.free.maxDailyBotRepliesPerConv).toBe(10);
       expect(PLAN_CATALOG.free.historyRetentionDays).toBe(7);
       expect(PLAN_CATALOG.free.hasWatermark).toBe(true);
@@ -164,21 +164,21 @@ describe('INNOICA WhatsApp Agents v2.0 — End-to-End System Invariants', () => 
       const freeOnce = applyPlanWatermark(base, {
         hasWatermark: true,
         language: 'fr',
-        officialUrl: 'https://agents.innoica.com',
+        officialUrl: 'https://innoica.cbservices.services',
       });
       const freeTwice = applyPlanWatermark(freeOnce, {
         hasWatermark: true,
         language: 'fr',
-        officialUrl: 'https://agents.innoica.com',
+        officialUrl: 'https://innoica.cbservices.services',
       });
 
-      expect(freeOnce).toContain('https://agents.innoica.com');
+      expect(freeOnce).toContain('https://innoica.cbservices.services');
       expect(freeTwice).toBe(freeOnce);
 
       const starterOut = applyPlanWatermark(base, {
         hasWatermark: false,
         language: 'fr',
-        officialUrl: 'https://agents.innoica.com',
+        officialUrl: 'https://innoica.cbservices.services',
       });
       expect(starterOut).toBe(base);
     });

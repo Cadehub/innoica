@@ -49,13 +49,13 @@ describe('Milestone 2: Commercial Offers & Feature Gating', () => {
       expect(plan.capabilities.ecommerce_store).toBe(true);
     });
 
-    it('preserves Free plan strictly unchanged', () => {
+    it('configures Free plan with 10 bot replies per day', () => {
       const plan = PLAN_CATALOG.free;
       expect(plan.priceMonthly).toBe(0);
       expect(plan.priceYearly).toBe(0);
       expect(plan.maxAgents).toBe(1);
       expect(plan.maxConnections).toBe(1);
-      expect(plan.maxDailyNewConversations).toBe(5);
+      expect(plan.maxDailyNewConversations).toBeNull();
       expect(plan.maxDailyBotRepliesPerConv).toBe(10);
       expect(plan.historyRetentionDays).toBe(7);
       expect(plan.hasWatermark).toBe(true);

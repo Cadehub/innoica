@@ -20,9 +20,13 @@ services:
     restart: unless-stopped
     ports:
       - "3050:3000"
+    volumes:
+      - innoica_uploads:/app/uploads
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - NEXT_PUBLIC_APP_URL=https://innoica.cbservices.services
+      - PUBLIC_APP_URL=https://innoica.cbservices.services
       - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
       - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
@@ -47,6 +51,9 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=4001
+      - NEXT_PUBLIC_APP_URL=https://innoica.cbservices.services
+      - PUBLIC_APP_URL=https://innoica.cbservices.services
+      - DOMAIN=innoica.cbservices.services
       - SESSIONS_DIR=/app/sessions
       - SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
       - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
@@ -77,6 +84,9 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=4002
+      - NEXT_PUBLIC_APP_URL=https://innoica.cbservices.services
+      - PUBLIC_APP_URL=https://innoica.cbservices.services
+      - DOMAIN=innoica.cbservices.services
       - SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
       - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
       - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
@@ -142,4 +152,6 @@ volumes:
   innoica_wa_sessions:
     driver: local
   innoica_whisper_models:
+    driver: local
+  innoica_uploads:
     driver: local

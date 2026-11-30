@@ -129,16 +129,16 @@ describe('Innoica Agent Studio v2.1 — Business Rules, PDF & SSRF Security', ()
     const first = applyPlanWatermark(base, {
       hasWatermark: true,
       language: 'en',
-      officialUrl: 'https://agents.innoica.com',
+      officialUrl: 'https://innoica.cbservices.services',
     });
     const second = applyPlanWatermark(first, {
       hasWatermark: true,
       language: 'en',
-      officialUrl: 'https://agents.innoica.com',
+      officialUrl: 'https://innoica.cbservices.services',
     });
 
     expect(first).toContain('Innoica Agent Studio');
-    expect(first).toContain('https://agents.innoica.com');
+    expect(first).toContain('https://innoica.cbservices.services');
     expect(second).toBe(first);
   });
 });

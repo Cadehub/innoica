@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft, Sparkles, Sliders } from 'lucide-react';
+import { ArrowLeft, Sparkles, Sliders, Plus, Trash2, Layers } from 'lucide-react';
 import { StoreBuilderSection } from '@innoica/shared';
+import { ImageUploadButton } from '@/components/ui/image-upload-button';
 
 interface SectionSettingsEditorProps {
   section: StoreBuilderSection;
@@ -68,15 +69,34 @@ export function SectionSettingsEditor({
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-zinc-700">Badge Supérieur</label>
-            <input
-              type="text"
-              value={(settings.badgeText as string) || ''}
-              onChange={(e) => handleFieldChange('badgeText', e.target.value)}
-              placeholder="Ex: Collection Officielle 2026"
-              className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none"
-            />
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-zinc-700">Badge</label>
+              <input
+                type="text"
+                value={(settings.badgeText as string) || ''}
+                onChange={(e) => handleFieldChange('badgeText', e.target.value)}
+                placeholder="Ex: Collection Officielle"
+                className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-zinc-700">Icône du Badge</label>
+              <select
+                value={(settings.badgeIcon as string) || 'sparkles'}
+                onChange={(e) => handleFieldChange('badgeIcon', e.target.value)}
+                className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none bg-white text-zinc-800"
+              >
+                <option value="sparkles">Étoiles (Sparkles)</option>
+                <option value="shield">Bouclier / Sécurité</option>
+                <option value="zap">Éclair / Express</option>
+                <option value="bag">Sac / Boutique</option>
+                <option value="star">Étoile / Qualité</option>
+                <option value="check">Coche / Vérifié</option>
+                <option value="clock">Horloge / 24h</option>
+                <option value="heart">Cœur / Coup de cœur</option>
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -102,15 +122,135 @@ export function SectionSettingsEditor({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-zinc-700">Image Bannière (URL HTTPS)</label>
-            <input
-              type="url"
+          <div>
+            <ImageUploadButton
+              label="Image d'illustration du Hero"
               value={(settings.imageUrl as string) || ''}
-              onChange={(e) => handleFieldChange('imageUrl', e.target.value)}
-              placeholder="https://images.unsplash.com/..."
+              onChange={(url) => handleFieldChange('imageUrl', url)}
+              placeholder="Téléverser l'image du Hero"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Carousel Settings */}
+      {section.type === 'carousel' && (
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-zinc-700">Titre de la Section Carrousel</label>
+            <input
+              type="text"
+              value={(settings.title as string) || ''}
+              onChange={(e) => handleFieldChange('title', e.target.value)}
+              placeholder="Ex: Nos Promotions & Nouveautés"
               className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 focus:outline-none"
             />
+          </div>
+
+          <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-800">
+                Diapositives ({Array.isArray(settings.slides) ? (settings.slides as any[]).length : 0})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const currentSlides = Array.isArray(settings.slides) ? [...(settings.slides as any[])] : [];
+                  currentSlides.push({
+                    title: `Nouvelle offre ${currentSlides.length + 1}`,
+                    subtitle: 'Description de la promotion...',
+                    ctaText: 'Commander sur WhatsApp',
+                    ctaLink: '#catalog',
+                    badgeText: 'Promo',
+                    imageUrl: '',
+                  });
+                  handleFieldChange('slides', currentSlides);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 text-white text-[11px] font-bold cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Ajouter slide</span>
+              </button>
+            </div>
+
+            {Array.isArray(settings.slides) &&
+              (settings.slides as any[]).map((slide: any, sIdx: number) => (
+                <div key={sIdx} className="p-3 rounded-xl bg-white border border-zinc-200 space-y-2 text-xs">
+                  <div className="flex items-center justify-between pb-1 border-b border-zinc-100">
+                    <span className="font-bold text-zinc-800">Slide {sIdx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = (settings.slides as any[]).filter((_, i) => i !== sIdx);
+                        handleFieldChange('slides', updated);
+                      }}
+                      className="text-zinc-400 hover:text-rose-600 p-1"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={slide.title || ''}
+                    onChange={(e) => {
+                      const updated = [...(settings.slides as any[])];
+                      updated[sIdx] = { ...updated[sIdx], title: e.target.value };
+                      handleFieldChange('slides', updated);
+                    }}
+                    placeholder="Titre de la slide"
+                    className="w-full px-2.5 py-1 text-xs rounded-lg border border-zinc-200"
+                  />
+
+                  <input
+                    type="text"
+                    value={slide.subtitle || ''}
+                    onChange={(e) => {
+                      const updated = [...(settings.slides as any[])];
+                      updated[sIdx] = { ...updated[sIdx], subtitle: e.target.value };
+                      handleFieldChange('slides', updated);
+                    }}
+                    placeholder="Sous-titre / Accroche"
+                    className="w-full px-2.5 py-1 text-xs rounded-lg border border-zinc-200"
+                  />
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={slide.badgeText || ''}
+                      onChange={(e) => {
+                        const updated = [...(settings.slides as any[])];
+                        updated[sIdx] = { ...updated[sIdx], badgeText: e.target.value };
+                        handleFieldChange('slides', updated);
+                      }}
+                      placeholder="Badge (ex: Promo)"
+                      className="w-full px-2.5 py-1 text-xs rounded-lg border border-zinc-200"
+                    />
+                    <input
+                      type="text"
+                      value={slide.ctaText || ''}
+                      onChange={(e) => {
+                        const updated = [...(settings.slides as any[])];
+                        updated[sIdx] = { ...updated[sIdx], ctaText: e.target.value };
+                        handleFieldChange('slides', updated);
+                      }}
+                      placeholder="Texte bouton"
+                      className="w-full px-2.5 py-1 text-xs rounded-lg border border-zinc-200"
+                    />
+                  </div>
+
+                  <ImageUploadButton
+                    label="Image de la slide"
+                    value={slide.imageUrl || ''}
+                    onChange={(url) => {
+                      const updated = [...(settings.slides as any[])];
+                      updated[sIdx] = { ...updated[sIdx], imageUrl: url };
+                      handleFieldChange('slides', updated);
+                    }}
+                    placeholder="Téléverser l'image du carrousel"
+                  />
+                </div>
+              ))}
           </div>
         </div>
       )}

@@ -42,14 +42,32 @@ export function createBrowserSupabaseClient(): SupabaseClient {
  */
 export function createWorkerSupabaseClient(): SupabaseClient {
   const serviceKey = getSupabaseServiceRoleKey();
+  const workerSecret = process.env.WORKER_INTERNAL_SECRET;
+  const headers: Record<string, string> = {};
+  if (workerSecret) {
+    headers['x-worker-secret'] = workerSecret;
+  }
+
   if (serviceKey) {
     return createSupabaseClient(getSupabaseUrl(), serviceKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
       },
+      global: {
+        headers,
+      },
     });
   }
-  // En l'absence de service role key, fallback sur anon key
-  return createSupabaseClient(getSupabaseUrl(), getSupabaseAnonKey());
+  // En l'absence de service role key, fallback sur anon key avec le header de worker
+  return createSupabaseClient(getSupabaseUrl(), getSupabaseAnonKey(), {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+    global: {
+      headers,
+    },
+  });
 }
+

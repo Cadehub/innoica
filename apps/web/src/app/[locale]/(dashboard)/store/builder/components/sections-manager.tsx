@@ -37,6 +37,12 @@ function getSectionMeta(type: string) {
         icon: ShieldCheck,
         description: 'Livraison 24h, authenticité, Mobile Money, WhatsApp',
       };
+    case 'carousel':
+      return {
+        label: 'Carrousel de Promotions',
+        icon: Sparkles,
+        description: 'Bannières défilantes, promotions et offres spéciales',
+      };
     case 'catalog_grid':
       return {
         label: 'Grille de Produits & Filtres',
@@ -195,6 +201,40 @@ export function SectionsManager({
             </div>
           );
         })}
+
+        {!sections.some((s) => s.type === 'carousel') && (
+          <button
+            type="button"
+            onClick={() => {
+              const newSec: StoreBuilderSection = {
+                id: `sec-carousel-${Date.now()}`,
+                type: 'carousel' as any,
+                order: sections.length,
+                visible: true,
+                settings: {
+                  title: 'Nos Promotions & Nouveautés',
+                  autoPlay: true,
+                  intervalMs: 5000,
+                  slides: [
+                    {
+                      title: 'Offre Spéciale WhatsApp',
+                      subtitle: 'Commandez directement sur WhatsApp et profitez d’une livraison express.',
+                      ctaText: 'Commander maintenant',
+                      ctaLink: '#catalog',
+                      badgeText: 'Promotion',
+                    },
+                  ],
+                },
+              };
+              onReorder([...sections, newSec]);
+              onSelectSection(newSec.id);
+            }}
+            className="w-full py-2.5 px-3 rounded-2xl border border-dashed border-zinc-300 hover:border-zinc-900 bg-zinc-50 hover:bg-zinc-100 text-xs font-bold text-zinc-700 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4 text-emerald-600" />
+            <span>Activer une section Carrousel</span>
+          </button>
+        )}
       </div>
     </div>
   );

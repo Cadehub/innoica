@@ -206,6 +206,16 @@ def decode_audio_to_pcm16k(
     overall_rms, speech_ratio = compute_speech_activity(samples, TARGET_SAMPLE_RATE)
     is_silent = duration_seconds < MIN_DURATION_SEC or overall_rms < 0.003 or speech_ratio < 0.015
 
+    # Acoustic gain leveling for quiet or distant WhatsApp voice recordings
+    # Whisper models perform with peak accuracy when signal amplitude is around -20 to -14 dBFS
+    if not is_silent and overall_rms > 0:
+        max_peak = float(np.max(np.abs(samples)))
+        if max_peak > 0.001:
+            target_gain = min(10.0, 0.88 / max_peak)
+            if target_gain > 1.2 and overall_rms < 0.045:
+                samples = np.clip(samples * target_gain, -1.0, 1.0).astype(np.float32)
+                overall_rms, speech_ratio = compute_speech_activity(samples, TARGET_SAMPLE_RATE)
+
     return DecodedAudio(
         samples=samples,
         sample_rate=TARGET_SAMPLE_RATE,

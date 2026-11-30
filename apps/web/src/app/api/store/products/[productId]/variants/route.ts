@@ -36,8 +36,9 @@ export async function GET(
     const { productId } = await params;
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const { data: variants, error } = await supabase
       .from('product_variants')
@@ -64,8 +65,9 @@ export async function POST(
     const { productId } = await params;
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = createVariantSchema.safeParse(body);
@@ -131,8 +133,9 @@ export async function PATCH(
     const { productId } = await params;
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = updateVariantSchema.safeParse(body);
@@ -178,8 +181,9 @@ export async function DELETE(
     const { productId } = await params;
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = deleteVariantSchema.safeParse(body);

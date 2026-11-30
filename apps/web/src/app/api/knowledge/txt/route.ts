@@ -7,6 +7,10 @@ const txtSchema = z.object({
   agentId: z.string().uuid(),
   title: z.string().min(2).max(200),
   content: z.string().min(10).max(200000),
+  scope: z.enum(['all', 'direct', 'groups']).default('all').optional(),
+  targetGroupJids: z.array(z.string()).default([]).optional(),
+  usageContext: z.string().trim().max(2000).optional().default(''),
+  purpose: z.enum(['general', 'group_management', 'training', 'deep_research']).default('general').optional(),
 });
 
 export async function POST(request: Request) {
@@ -20,7 +24,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { agentId, title, content } = parseRes.data;
+    const { agentId, title, content, scope, targetGroupJids, usageContext, purpose } = parseRes.data;
     const supabase = await createClient();
     const access = await verifyAgentAccess(supabase, agentId);
     if (access.error) {
@@ -32,6 +36,10 @@ export async function POST(request: Request) {
       sourceType: 'txt',
       title: title.trim(),
       rawContent: content,
+      scope,
+      targetGroupJids,
+      usageContext,
+      purpose,
     });
 
     return NextResponse.json({

@@ -1,16 +1,30 @@
 import React from 'react';
 import Link from 'next/link';
-import { Sparkles, ArrowRight } from 'lucide-react';
+import {
+  BadgeCheck,
+  ShieldCheck,
+  Truck,
+  ArrowRight,
+  Zap,
+  ShoppingBag,
+  Star,
+  CheckCircle2,
+  Clock,
+  Heart,
+  MessageCircle,
+} from 'lucide-react';
 import { sanitizeText, sanitizeUrl } from '@/lib/sanitize-builder';
 
 export interface HeroSettings {
   title?: string;
   subtitle?: string;
   badgeText?: string;
+  badgeIcon?: string;
   ctaText?: string;
   ctaLink?: string;
   imageUrl?: string;
   alignment?: 'left' | 'center' | 'right';
+  compact?: boolean;
 }
 
 interface HeroSectionProps {
@@ -19,83 +33,114 @@ interface HeroSectionProps {
   storeSlug?: string;
 }
 
+const ICON_MAP: Record<string, React.ElementType> = {
+  badge: BadgeCheck,
+  shield: ShieldCheck,
+  truck: Truck,
+  bag: ShoppingBag,
+  star: Star,
+  check: CheckCircle2,
+  clock: Clock,
+  heart: Heart,
+  zap: Zap,
+  message: MessageCircle,
+};
+
 export function HeroSection({
   settings = {},
   themeColor = '#25D366',
-  storeSlug = '',
 }: HeroSectionProps) {
   const title = sanitizeText(settings.title || 'Bienvenue dans notre boutique');
   const subtitle = sanitizeText(
-    settings.subtitle || 'Découvrez nos articles de qualité et profitez d’une livraison express partout au Cameroun.'
+    settings.subtitle || 'Articles sélectionnés et expédition rapide dans tout le Cameroun.'
   );
-  const badgeText = sanitizeText(settings.badgeText || 'Collection Officielle 2026');
-  const ctaText = sanitizeText(settings.ctaText || 'Découvrir nos offres');
+  const badgeText = sanitizeText(settings.badgeText || 'Boutique Officielle');
+  const ctaText = sanitizeText(settings.ctaText || 'Commander maintenant');
   const ctaLink = sanitizeUrl(settings.ctaLink || '#catalog');
   const imageUrl = sanitizeUrl(settings.imageUrl || '', '');
 
-  return (
-    <section className="relative overflow-hidden bg-zinc-950 text-white rounded-2xl md:rounded-3xl mx-4 sm:mx-6 lg:mx-8 2xl:mx-auto max-w-7xl 2xl:max-w-(--breakpoint-2xl) my-4 sm:my-6 shadow-xl border border-zinc-800">
-      {/* Dynamic background glow based on themeColor */}
-      <div
-        aria-hidden="true"
-        className="absolute -top-24 -right-24 w-96 h-96 rounded-full blur-3xl opacity-20 pointer-events-none"
-        style={{ backgroundColor: themeColor }}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full blur-3xl opacity-15 pointer-events-none"
-        style={{ backgroundColor: themeColor }}
-      />
+  const IconComponent =
+    (settings.badgeIcon && ICON_MAP[settings.badgeIcon.toLowerCase()]) || BadgeCheck;
 
-      <div className="relative z-10 px-5 py-10 sm:px-8 sm:py-14 md:py-16 lg:px-12 flex flex-col md:flex-row items-center justify-between gap-8 max-w-7xl mx-auto">
-        <div className="flex-1 text-center md:text-left space-y-4 max-w-2xl">
+  const isCentered =
+    settings.alignment === 'center' || (!imageUrl && settings.alignment !== 'left' && settings.alignment !== 'right');
+  const isRight = settings.alignment === 'right';
+
+  return (
+    <section className="relative overflow-hidden bg-zinc-950 text-white rounded-2xl md:rounded-3xl mx-3 sm:mx-6 lg:mx-8 2xl:mx-auto max-w-7xl my-3 sm:my-4 border border-zinc-800 shadow-md">
+      <div
+        className={`px-4 py-5 sm:px-8 sm:py-7 md:py-8 flex flex-col ${
+          imageUrl ? 'md:flex-row items-center justify-between gap-5 sm:gap-8' : 'items-center justify-center'
+        } max-w-7xl mx-auto`}
+      >
+        <div
+          className={`flex-1 space-y-2.5 sm:space-y-3 min-w-0 ${
+            isCentered
+              ? 'text-center mx-auto max-w-2xl'
+              : isRight
+              ? 'text-right ml-auto max-w-2xl'
+              : imageUrl
+              ? 'text-center md:text-left max-w-2xl'
+              : 'text-left mr-auto max-w-2xl'
+          }`}
+        >
           {badgeText && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide uppercase bg-white/10 backdrop-blur-md border border-white/15 text-white">
-              <Sparkles className="h-3 w-3 shrink-0" style={{ color: themeColor }} />
-              <span>{badgeText}</span>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-medium bg-white/10 border border-white/10 text-zinc-200">
+              <IconComponent className="h-3.5 w-3.5 shrink-0" style={{ color: themeColor }} />
+              <span className="truncate">{badgeText}</span>
             </div>
           )}
 
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight sm:leading-tight">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight leading-snug break-words">
             {title}
           </h1>
 
-          <p className="text-xs sm:text-sm md:text-base text-zinc-300 max-w-xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-zinc-300 max-w-xl leading-relaxed">
             {subtitle}
           </p>
 
-          <div className="pt-2 flex flex-wrap gap-3 justify-center md:justify-start">
+          <div
+            className={`pt-1 flex flex-wrap items-center gap-3 sm:gap-4 ${
+              isCentered
+                ? 'justify-center'
+                : isRight
+                ? 'justify-end'
+                : imageUrl
+                ? 'justify-center md:justify-start'
+                : 'justify-start'
+            }`}
+          >
             <Link
               href={ctaLink}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold text-zinc-950 shadow-lg hover:brightness-105 active:scale-98 transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold text-zinc-950 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer select-none"
               style={{ backgroundColor: themeColor }}
             >
               <span>{ctaText}</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
+
+            <div className="flex items-center gap-3.5 text-[11px] text-zinc-400">
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                <span>Articles vérifiés</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Truck className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                <span>Livraison express</span>
+              </span>
+            </div>
           </div>
         </div>
 
-        {imageUrl ? (
-          <div className="shrink-0 w-full md:w-80 lg:w-96 aspect-square rounded-2xl overflow-hidden bg-zinc-900/60 border border-zinc-800 shadow-inner flex items-center justify-center p-2">
+        {imageUrl && (
+          <div className="shrink-0 w-full sm:w-64 md:w-72 lg:w-80 aspect-16/10 sm:aspect-square max-h-48 sm:max-h-60 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 flex items-center justify-center p-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl}
               alt={title}
-              className="w-full h-full object-contain hover:scale-105 transition-transform duration-300"
+              className="w-full h-full object-contain"
               loading="lazy"
             />
-          </div>
-        ) : (
-          <div className="shrink-0 w-full md:w-80 lg:w-96 aspect-4/3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 flex flex-col items-center justify-center p-6 text-center space-y-2">
-            <div
-              className="h-12 w-12 rounded-xl flex items-center justify-center mb-1 text-zinc-950"
-              style={{ backgroundColor: themeColor }}
-            >
-              <Sparkles className="h-6 w-6" />
-            </div>
-            <p className="text-sm font-bold text-white tracking-wide">Qualité & Authenticité 100%</p>
-            <p className="text-xs text-zinc-400">Commandez en direct avec le commerçant au Cameroun</p>
           </div>
         )}
       </div>

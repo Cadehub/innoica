@@ -19,6 +19,7 @@ import {
   Zap,
   Activity,
   Radio,
+  Globe,
 } from 'lucide-react';
 
 interface DashboardOverviewClientProps {
@@ -62,12 +63,15 @@ export function DashboardOverviewClient({
   }, [agents]);
 
   const isStarter = quota?.planSlug === 'starter';
+  const isFree = quota?.planSlug === 'free' || !quota?.planSlug;
   const totalAgents = agents.length;
   const activeAgents = agents.filter((a) => a.status === 'active').length;
   const connectedWa = connections.filter((c) => c.status === 'connected').length;
 
   const convQuotaMax = quota?.maxDailyNewConversations ?? 5;
   const convQuotaPct = Math.min(100, Math.round((dailyConvUsed / Math.max(1, convQuotaMax)) * 100));
+  const replyQuotaMax = 10;
+  const replyQuotaPct = Math.min(100, Math.round((dailyRepliesUsed / replyQuotaMax) * 100));
 
   const formatEventTime = () =>
     new Date().toLocaleTimeString('fr-FR', {
@@ -312,25 +316,39 @@ export function DashboardOverviewClient({
           <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3 pt-4 border-t border-zinc-100">
             <div className="rounded-lg bg-zinc-50 p-3 border border-zinc-200/60">
               <div className="flex items-center justify-between text-xs font-medium text-zinc-700">
-                <span>Nouvelles conversations aujourd'hui</span>
+                <span>{isFree ? "Réponses du bot IA aujourd'hui" : "Nouvelles conversations aujourd'hui"}</span>
                 <span
                   className={`font-mono tabular-nums ${
-                    dailyConvUsed >= convQuotaMax ? 'text-red-600 font-semibold' : 'text-zinc-900'
+                    isFree
+                      ? dailyRepliesUsed >= 10
+                        ? 'text-red-600 font-semibold'
+                        : 'text-zinc-900'
+                      : dailyConvUsed >= convQuotaMax
+                      ? 'text-red-600 font-semibold'
+                      : 'text-zinc-900'
                   }`}
                 >
-                  {dailyConvUsed} / {convQuotaMax}
+                  {isFree ? `${dailyRepliesUsed} / 10` : `${dailyConvUsed} / ${convQuotaMax}`}
                 </span>
               </div>
               <div className="mt-2 h-1.5 w-full rounded-full bg-zinc-200 overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
-                    dailyConvUsed >= convQuotaMax ? 'bg-red-500' : 'bg-zinc-900'
+                    isFree
+                      ? dailyRepliesUsed >= 10
+                        ? 'bg-red-500'
+                        : 'bg-zinc-900'
+                      : dailyConvUsed >= convQuotaMax
+                      ? 'bg-red-500'
+                      : 'bg-zinc-900'
                   }`}
-                  style={{ width: `${convQuotaPct}%` }}
+                  style={{ width: `${isFree ? replyQuotaPct : convQuotaPct}%` }}
                 />
               </div>
               <div className="mt-1 text-[11px] font-mono text-zinc-500 tabular-nums">
-                Réponses IA : {dailyRepliesUsed} (max {quota?.maxDailyBotRepliesPerConv ?? 10}/conv)
+                {isFree
+                  ? `Conversations actives : ${dailyConvUsed} (sans limite de conversations)`
+                  : `Réponses IA : ${dailyRepliesUsed}`}
               </div>
             </div>
 
@@ -355,6 +373,35 @@ export function DashboardOverviewClient({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Website & Store AI Generator Feature Banner */}
+      <div className="rounded-2xl border border-zinc-900 bg-zinc-950 p-5 sm:p-6 text-white shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400 border border-emerald-500/20">
+            <Sparkles className="h-3 w-3" />
+            <span>Nouveau • Vitrine & Site Web IA</span>
+          </div>
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-white">
+            {locale === 'en'
+              ? 'Generate your Website & WhatsApp Store with AI'
+              : "Générez votre Site Web & Boutique WhatsApp avec l'IA"}
+          </h2>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            {locale === 'en'
+              ? 'Describe your business in one sentence: INNOICA automatically creates your products, categories, pricing, and high-conversion storefront linked to WhatsApp orders.'
+              : 'Décrivez votre activité en une phrase : INNOICA génère vos produits, catégories, prix en FCFA et votre vitrine web interactive reliée directement à vos commandes WhatsApp.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <Link
+            href="/store"
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 transition-colors shadow-2xs cursor-pointer"
+          >
+            <span>{locale === 'en' ? 'Create My Website' : 'Créer mon site web'}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* Metrics Grid */}
@@ -439,6 +486,16 @@ export function DashboardOverviewClient({
         <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs">
           <h3 className="text-xs font-semibold text-zinc-900 mb-3">Accès rapide au Studio</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Link
+              href="/store"
+              className="flex items-center justify-between rounded-lg border border-zinc-200 p-3 hover:bg-zinc-50 transition-colors cursor-pointer"
+            >
+              <div>
+                <div className="text-xs font-semibold text-zinc-900">Site Web & Boutique IA</div>
+                <div className="text-[11px] text-zinc-500">Vitrine en ligne & commandes WhatsApp</div>
+              </div>
+              <ArrowRight className="h-4 w-4 text-zinc-400" />
+            </Link>
             <Link
               href="/whatsapp"
               className="flex items-center justify-between rounded-lg border border-zinc-200 p-3 hover:bg-zinc-50 transition-colors cursor-pointer"

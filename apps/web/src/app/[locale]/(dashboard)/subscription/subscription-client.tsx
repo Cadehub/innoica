@@ -235,10 +235,10 @@ export function SubscriptionPlansClient({
 
             <div className="mt-5 border-t border-zinc-100 pt-4 space-y-2 text-xs text-zinc-700">
               {(freePlan?.features || [
-                '1 Agent WhatsApp',
-                '1 Numéro WhatsApp',
-                '5 nouvelles conversations / jour',
-                '10 réponses du bot / conversation / jour',
+                '1 Agent WhatsApp & 1 Numéro',
+                '10 réponses du bot IA / jour',
+                'Boutique Web & Site de vente (jusqu’à 5 produits)',
+                'Bouton de commande directe sur WhatsApp',
                 'BYOK + Connaissances FAQ & TXT',
                 'Historique 7 jours',
                 'Messages texte uniquement',
@@ -255,9 +255,7 @@ export function SubscriptionPlansClient({
           <div className="mt-6">
             <div className="w-full rounded-lg bg-zinc-50 border border-zinc-200/80 py-2.5 text-center text-xs font-mono tabular-nums text-zinc-600">
               {currentPlanSlug === 'free'
-                ? `Quota du jour : ${quota?.dailyNewConversationsUsed ?? 0} / ${
-                    quota?.maxDailyNewConversations ?? 5
-                  } conv.`
+                ? `Quota du jour : ${quota?.dailyBotRepliesUsed ?? 0} / 10 réponses du bot`
                 : 'Offre gratuite'}
             </div>
           </div>
@@ -323,14 +321,16 @@ export function SubscriptionPlansClient({
 
             <div className="mt-5 border-t border-zinc-100 pt-4 space-y-2 text-xs text-zinc-700">
               {(agentPlan?.features || [
-                'Jusqu’à 2 Agents IA WhatsApp',
-                'Jusqu’à 2 Numéros WhatsApp connectés',
-                'Compréhension vocale FR/EN incluse sans frais',
-                'Conversations quotidiennes sans quota INNOICA',
-                'Réponses IA quotidiennes sans quota INNOICA',
+                'Jusqu’à 2 Agents IA WhatsApp & 2 Numéros',
+                'Conversations & Réponses quotidiennes illimitées',
+                'Compréhension vocale FR/EN sans surcoût',
+                'Boutique Web & Site de vente (jusqu’à 50 produits)',
+                'Téléversement direct d’images & Carrousels',
+                'Ajustement rapide du stock en 1 clic',
+                'Commandes directes WhatsApp & Enregistrement Dashboard',
+                'Alertes WhatsApp instantanées au responsable des commandes',
+                'Groupes WhatsApp & modération anti-liens',
                 'Connaissances : FAQ, PDF, TXT & URLs',
-                'Mémoire durable par contact & conversation',
-                'Inbox temps réel & Human Takeover',
                 'Sans signature publicitaire INNOICA',
               ]).map((feat: string) => (
                 <div key={feat} className="flex items-center gap-2">
@@ -420,14 +420,17 @@ export function SubscriptionPlansClient({
 
               <div className="mt-5 border-t border-zinc-100 pt-4 space-y-2 text-xs text-zinc-700">
                 {(commercePlan?.features || [
-                  'Tout le plan INNOICA Agent',
-                  'Jusqu’à 3 Agents IA WhatsApp & 3 numéros connectés',
-                  'Boutique en ligne native hébergée par INNOICA',
-                  'Constructeur visuel sécurisé sans code',
-                  'Catalogue produits, variantes & gestion des stocks',
-                  'Paniers & commandes en temps réel',
-                  'Paiements manuels (Livraison, Retrait, Mobile Money)',
-                  'Synchronisation catalogue & commandes WhatsApp',
+                  'Tout le plan INNOICA Agent inclus',
+                  'Jusqu’à 5 Agents IA WhatsApp & 5 numéros',
+                  'Boutique en ligne & Produits illimités (CRUD complet)',
+                  'Constructeur visuel complet & Hero compact',
+                  'Carrousels interactifs tactiles multi-slides',
+                  'Extraction automatique de charte graphique depuis le logo',
+                  'Gestion de stock instantanée en 1 clic',
+                  'Escalade des demandes particulières au responsable (@reponse)',
+                  'Suggestion de produits similaires avec envoi de photos WhatsApp',
+                  'Aperçus de liens riches OpenGraph avec visuels boutique',
+                  'Commandes directes WhatsApp & Panier e-commerce synchronisés',
                 ]).map((feat: string) => (
                   <div key={feat} className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0" />

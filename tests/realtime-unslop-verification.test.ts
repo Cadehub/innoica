@@ -104,19 +104,15 @@ describe('Realtime & Unslop Senior UX Verification Suite', () => {
 
     // Architecture section
     expect(landingCode).toContain('Pipeline Technologique Souverain');
-    expect(landingCode).toContain('Transcription Locale');
     expect(landingCode).toContain('BYOK');
     expect(landingCode).toContain('Pairing Code');
 
-    // High fidelity mockups
-    expect(landingCode).toContain('innoica.studio — Inbox / Workspace Douala HQ');
-    expect(landingCode).toContain('innoica.studio — Connexion WhatsApp / Baileys Pairing Code');
-    expect(landingCode).toContain('innoica.studio — Base de Connaissances & RAG Vectoriel');
-
-    // Phone Pairing screen simulation
-    expect(landingCode).toContain('WhatsApp • 100%');
-    expect(landingCode).toContain('Lier avec un numéro');
-    expect(landingCode).toContain('INNO-8492');
+    // High fidelity mockups & Studio tour tabs
+    expect(landingCode).toContain('innoica.studio');
+    expect(landingCode).toContain('Inbox & Réponses Citées');
+    expect(landingCode).toContain('Groupes & Modération');
+    expect(landingCode).toContain('Site Web & E-Commerce');
+    expect(landingCode).toContain('Vision IA & Documents');
 
     // Interactive audio waveform
     expect(landingCode).toContain('animate-wave-bar');

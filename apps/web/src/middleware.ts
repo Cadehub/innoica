@@ -113,7 +113,7 @@ export default async function middleware(request: NextRequest) {
   );
 
   if (hasPlatformPrefix) {
-    const rootUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.com';
+    const rootUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services';
     return NextResponse.redirect(new URL(pathname, rootUrl));
   }
 

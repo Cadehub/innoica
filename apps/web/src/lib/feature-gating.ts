@@ -23,24 +23,32 @@ export class FeatureGateError extends Error {
 }
 
 /**
+ * Maximum products allowed per plan tier
+ */
+export function getMaxProductsForPlan(planSlug?: string): number {
+  if (planSlug === 'commerce') return 10000;
+  if (planSlug === 'agent' || planSlug === 'starter') return 50;
+  return 5; // Free plan discovery limit
+}
+
+/**
  * Returns true if the active workspace has the 'ecommerce_store' capability.
+ * Full commerce tier features (unlimited products, advanced builder) require the Commerce plan.
  */
 export function hasCommerceCapability(ctx: ActiveWorkspaceContext | null | undefined): boolean {
   if (!ctx || !ctx.quota) {
     return false;
   }
-
-  // Check explicit capability in quota
-  if (ctx.quota.capabilities && typeof ctx.quota.capabilities.ecommerce_store === 'boolean') {
-    return ctx.quota.capabilities.ecommerce_store;
+  const explicit = ctx.quota.capabilities?.ecommerce_store;
+  if (typeof explicit === 'boolean') {
+    return explicit;
   }
-
-  // Fallback to plan slug if capabilities not explicitly hydrated
-  const planSlug = ctx.quota.planSlug;
-  const status = ctx.quota.subscriptionStatus;
-  const isActive = !status || status === 'active';
-
-  return planSlug === 'commerce' && isActive;
+  const slug = (ctx.quota.planSlug || 'free').toLowerCase();
+  const status = (ctx.quota.subscriptionStatus || 'active').toLowerCase();
+  if (!['active', 'trialing'].includes(status)) {
+    return false;
+  }
+  return slug === 'commerce';
 }
 
 /**

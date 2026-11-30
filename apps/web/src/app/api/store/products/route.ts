@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { getActiveWorkspaceContext } from '@/lib/workspace';
-import { assertCommerceApiAccess } from '@/lib/feature-gating';
+import { assertCommerceApiAccess, getMaxProductsForPlan } from '@/lib/feature-gating';
 import { sanitizeText, sanitizeUrl } from '@/lib/sanitize-builder';
 
 const MAX_PRICE_XAF = 100_000_000;
@@ -19,6 +19,7 @@ const createSchema = z.object({
   title: z.string().trim().min(2).max(120),
   description: z.string().trim().max(2000).optional().nullable(),
   basePriceXaf: z.number().int().min(0).max(MAX_PRICE_XAF),
+  compareAtPriceXaf: z.number().int().min(0).max(MAX_PRICE_XAF).optional().nullable(),
   stockQuantity: z.number().int().min(0).max(MAX_STOCK).default(0),
   trackStock: z.boolean().default(true),
   imageUrl: z.string().trim().max(2000).optional().nullable(),
@@ -32,8 +33,10 @@ const updateSchema = z
     title: z.string().trim().min(2).max(120).optional(),
     description: z.string().trim().max(2000).optional().nullable(),
     basePriceXaf: z.number().int().min(0).max(MAX_PRICE_XAF).optional(),
+    compareAtPriceXaf: z.number().int().min(0).max(MAX_PRICE_XAF).optional().nullable(),
     stockQuantity: z.number().int().min(0).max(MAX_STOCK).optional(),
     trackStock: z.boolean().optional(),
+    imageUrl: z.string().trim().max(2000).optional().nullable(),
     isActive: z.boolean().optional(),
     isFeatured: z.boolean().optional(),
   })
@@ -62,8 +65,9 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await readJson(request);
     const parsed = createSchema.safeParse(body);
@@ -74,6 +78,24 @@ export async function POST(request: NextRequest) {
       );
     }
     const d = parsed.data;
+
+    // Check maximum products quota for the current workspace plan
+    const maxProducts = getMaxProductsForPlan(ctx?.quota?.planSlug);
+    const { count: currentProductCount } = await supabase
+      .from('products')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', ctx!.workspace.id);
+
+    if (currentProductCount !== null && currentProductCount >= maxProducts) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Limite de catalogue atteinte (${currentProductCount}/${maxProducts} articles). Passez à l'offre supérieure pour ajouter des produits supplémentaires.`,
+          upgradeUrl: '/subscription',
+        },
+        { status: 403 }
+      );
+    }
 
     const title = sanitizeText(d.title);
     if (title.length < 2) {
@@ -96,6 +118,7 @@ export async function POST(request: NextRequest) {
           slug,
           description: d.description ? sanitizeText(d.description) : null,
           base_price_xaf: d.basePriceXaf,
+          compare_at_price_xaf: d.compareAtPriceXaf ?? null,
           stock_quantity: d.stockQuantity,
           track_stock: d.trackStock,
           has_variants: hasVariants,
@@ -103,7 +126,7 @@ export async function POST(request: NextRequest) {
           is_featured: d.isFeatured ?? false,
           is_active: true,
         })
-        .select('id, title, slug, description, base_price_xaf, stock_quantity, track_stock, has_variants, is_active, is_featured, images')
+        .select('id, title, slug, description, base_price_xaf, compare_at_price_xaf, stock_quantity, track_stock, has_variants, is_active, is_featured, images')
         .single();
 
       if (!error && data) {
@@ -136,8 +159,9 @@ export async function PATCH(request: NextRequest) {
   try {
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await readJson(request);
     const parsed = updateSchema.safeParse(body);
@@ -150,8 +174,13 @@ export async function PATCH(request: NextRequest) {
     if (d.title !== undefined) patch.title = sanitizeText(d.title);
     if (d.description !== undefined) patch.description = d.description ? sanitizeText(d.description) : null;
     if (d.basePriceXaf !== undefined) patch.base_price_xaf = d.basePriceXaf;
+    if (d.compareAtPriceXaf !== undefined) patch.compare_at_price_xaf = d.compareAtPriceXaf;
     if (d.stockQuantity !== undefined) patch.stock_quantity = d.stockQuantity;
     if (d.trackStock !== undefined) patch.track_stock = d.trackStock;
+    if (d.imageUrl !== undefined) {
+      const sanitized = d.imageUrl && d.imageUrl.trim() ? sanitizeUrl(d.imageUrl, '') : '';
+      patch.images = sanitized ? [sanitized] : [];
+    }
     if (d.isActive !== undefined) patch.is_active = d.isActive;
     if (d.isFeatured !== undefined) patch.is_featured = d.isFeatured;
 
@@ -161,12 +190,45 @@ export async function PATCH(request: NextRequest) {
       .update(patch)
       .eq('id', d.productId)
       .eq('workspace_id', ctx!.workspace.id)
-      .select('id, title, slug, description, base_price_xaf, stock_quantity, track_stock, is_active, is_featured, images')
+      .select('id, title, slug, description, base_price_xaf, compare_at_price_xaf, stock_quantity, track_stock, is_active, is_featured, images')
       .maybeSingle();
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     if (!data) return NextResponse.json({ success: false, error: 'Produit introuvable' }, { status: 404 });
     return NextResponse.json({ success: true, product: data });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const ctx = await getActiveWorkspaceContext(supabase);
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
+
+    const url = new URL(request.url);
+    const productId = url.searchParams.get('id') || url.searchParams.get('productId');
+    if (!productId) {
+      return NextResponse.json(
+        { success: false, error: 'Identifiant du produit requis' },
+        { status: 400 }
+      );
+    }
+
+    const { error } = await supabase
+      .from('products')
+      .delete()
+      .eq('id', productId)
+      .eq('workspace_id', ctx!.workspace.id);
+
+    if (error) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
+
+    return NextResponse.json({ success: true, message: 'Produit supprimé avec succès' });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }

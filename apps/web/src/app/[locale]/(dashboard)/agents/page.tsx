@@ -10,6 +10,8 @@ import {
   Lock,
 } from 'lucide-react';
 
+
+
 export default async function AgentsListPage() {
   const supabase = await createClient();
   const ctx = await getActiveWorkspaceContext(supabase);
@@ -81,7 +83,7 @@ export default async function AgentsListPage() {
         {reachedLimit ? (
           <Link
             href="/subscription"
-            className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors min-h-[44px]"
           >
             <Lock className="h-3.5 w-3.5" />
             <span>Passer à Starter (2 agents max)</span>
@@ -89,7 +91,7 @@ export default async function AgentsListPage() {
         ) : (
           <Link
             href="/agents/new"
-            className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors min-h-[44px]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Nouvel Agent</span>
@@ -108,7 +110,7 @@ export default async function AgentsListPage() {
           </p>
           <Link
             href="/agents/new"
-            className="mt-5 flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors min-h-[44px]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Créer un agent maintenant</span>
@@ -171,10 +173,10 @@ export default async function AgentsListPage() {
                   </div>
                 </div>
 
-                <div className="mt-5 pt-3 border-t border-zinc-100 flex items-center justify-between">
+                <div className="mt-5 pt-3 border-t border-zinc-100 flex items-center justify-between text-xs">
                   <Link
                     href={`/agents/${agent.id}`}
-                    className="flex items-center gap-1.5 text-xs font-medium text-zinc-900 hover:text-zinc-700 transition-colors"
+                    className="flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors shadow-2xs min-h-[44px]"
                   >
                     <span>Configurer l'agent</span>
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -184,6 +186,7 @@ export default async function AgentsListPage() {
                     {agent.primary_language === 'fr' ? 'Français' : 'English'}
                   </span>
                 </div>
+
               </div>
             );
           })}

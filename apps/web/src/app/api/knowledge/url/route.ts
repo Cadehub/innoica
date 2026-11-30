@@ -18,7 +18,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { agentId, title, url } = parseRes.data;
+    const { agentId, title, url, scope, targetGroupJids, usageContext, purpose } = parseRes.data;
     const supabase = await createClient();
     const access = await verifyAgentAccess(supabase, agentId);
     if (access.error) {
@@ -32,6 +32,10 @@ export async function POST(request: Request) {
       title: title?.trim() || scrapeResult.title,
       rawContent: scrapeResult.content,
       sourceUrl: url,
+      scope,
+      targetGroupJids,
+      usageContext,
+      purpose,
     });
 
     return NextResponse.json({

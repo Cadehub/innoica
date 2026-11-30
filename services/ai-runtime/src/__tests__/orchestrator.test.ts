@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createAIRuntimeServer } from '../server.js';
-import { AIOrchestrator } from '../orchestrator.js';
+import { AIOrchestrator, stripEmojis } from '../orchestrator.js';
 
 describe('innoica-ai-runtime Tests & Human Takeover Verification', () => {
   let orchestratorMock: AIOrchestrator;
@@ -140,6 +140,20 @@ describe('innoica-ai-runtime Tests & Human Takeover Verification', () => {
       contactPhoneNumber: '+237691234567',
       replyJid: '123456789012345@lid',
       incomingMessage: 'Bonsoir',
+    });
+  });
+
+  describe('stripEmojis anti-emoji sanitizer', () => {
+    it('should remove common emojis, smilies, pictographs, symbols and leave clean text', () => {
+      const raw = 'Bonjour 😊 ! Voici notre catalogue 🚀 et nos tarifs 👍. Merci ✨ ! ⚠️ Attention 🔗';
+      const cleaned = stripEmojis(raw);
+      expect(cleaned).toBe('Bonjour ! Voici notre catalogue et nos tarifs . Merci ! Attention');
+      expect(/[\u{1F300}-\u{1FAFF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B50}\u{2B55}]/u.test(cleaned)).toBe(false);
+    });
+
+    it('should handle strings without emojis untouched', () => {
+      const raw = 'Bonjour ! Comment puis-je vous aider aujourd hui ?';
+      expect(stripEmojis(raw)).toBe(raw);
     });
   });
 });

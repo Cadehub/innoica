@@ -12,7 +12,7 @@ export const APP_CONFIG = {
   currency: 'XAF',
   currencySymbol: 'FCFA',
   timezone: 'Africa/Douala',
-  officialProductionUrl: 'https://agents.innoica.com',
+  officialProductionUrl: 'https://innoica.cbservices.services',
   limits: {
     maxPdfSizeBytes: 10 * 1024 * 1024, // 10 MB
     maxTxtSizeBytes: 5 * 1024 * 1024,  // 5 MB
@@ -57,15 +57,6 @@ export const AI_PROVIDERS_CONFIG = {
     freeNotice: 'Inclus dans le forfait développeur gratuit de console.groq.com',
     models: [
       {
-        id: 'openai/gpt-oss-120b',
-        name: 'GPT-OSS 120B (Gratuit - Raisonnement & Bilingue)',
-        isVision: false,
-        isFree: true,
-        context: 131072,
-        badge: 'Élite 120B Gratuit',
-        description: 'Modèle principal haute performance sur Groq, idéal pour le français et l’anglais.',
-      },
-      {
         id: 'qwen/qwen3.8-27b',
         name: 'Qwen 3.8 27B (Gratuit - Rapide & Bilingue)',
         isVision: false,
@@ -73,6 +64,15 @@ export const AI_PROVIDERS_CONFIG = {
         context: 131072,
         badge: 'Ultra-Rapide FR/EN',
         description: 'Excellente compréhension multilingue avec latence ultra-faible sur LPU Groq.',
+      },
+      {
+        id: 'openai/gpt-oss-120b',
+        name: 'GPT-OSS 120B (Gratuit - Raisonnement & Bilingue)',
+        isVision: false,
+        isFree: true,
+        context: 131072,
+        badge: 'Élite 120B Gratuit',
+        description: 'Modèle principal haute performance sur Groq, idéal pour le français et l’anglais.',
       },
       {
         id: 'openai/gpt-oss-20b',
@@ -84,7 +84,7 @@ export const AI_PROVIDERS_CONFIG = {
         description: 'Réponses quasi instantanées sur WhatsApp avec consommation minimale de quota.',
       },
     ],
-    defaultModel: 'openai/gpt-oss-120b',
+    defaultModel: 'qwen/qwen3.8-27b',
   },
   openrouter: {
     name: 'OpenRouter',
@@ -212,7 +212,7 @@ export const PLAN_CATALOG = {
     currency: 'XAF',
     maxAgents: 1,
     maxConnections: 1,
-    maxDailyNewConversations: 5 as number | null,
+    maxDailyNewConversations: null as number | null,
     maxDailyBotRepliesPerConv: 10 as number | null,
     maxKnowledgeDocs: 3,
     allowedKnowledgeTypes: ['faq', 'txt'] as const,
@@ -225,8 +225,7 @@ export const PLAN_CATALOG = {
     featuresFr: [
       '1 Agent IA WhatsApp',
       '1 Numéro WhatsApp connecté',
-      '5 nouvelles conversations / jour',
-      '10 réponses IA / conversation / jour',
+      '10 réponses du bot IA / jour',
       'BYOK (OpenRouter, Groq, Gemini, OpenAI)',
       'Base de connaissances (FAQ & TXT)',
       'Historique conservé 7 jours',
@@ -236,8 +235,7 @@ export const PLAN_CATALOG = {
     featuresEn: [
       '1 WhatsApp AI Agent',
       '1 Connected WhatsApp number',
-      '5 new conversations / day',
-      '10 AI replies / conversation / day',
+      '10 AI bot replies / day',
       'BYOK (OpenRouter, Groq, Gemini, OpenAI)',
       'Knowledge base (FAQ & TXT)',
       '7-day conversation history',

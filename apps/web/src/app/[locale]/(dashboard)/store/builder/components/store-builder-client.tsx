@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Loader2,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { StoreBuilderSection } from '@innoica/shared';
 import { ColorPalettePicker } from './color-palette-picker';
@@ -22,6 +23,7 @@ import { SectionSettingsEditor } from './section-settings-editor';
 import { DevicePreviewFrame } from './device-preview-frame';
 import { VersionHistory } from './version-history';
 import { ProductCardData } from '@/components/store/product-card';
+import { AiStoreGeneratorModal } from '@/components/store/ai-store-generator-modal';
 
 // Standard 5 Oraimo-style Default Sections
 export const DEFAULT_STORE_SECTIONS: StoreBuilderSection[] = [
@@ -149,6 +151,7 @@ export function StoreBuilderClient({
 
   // Saving states
   const [isSaving, setIsSaving] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const selectedSection = sections.find((s) => s.id === selectedSectionId) || null;
@@ -313,6 +316,15 @@ export function StoreBuilderClient({
 
         {/* Action Buttons: Discard, Save Draft, Publish, View Live */}
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsAiModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#25D366] text-white hover:brightness-105 shadow-2xs transition-all cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Générateur IA</span>
+          </button>
+
           {isDirty && (
             <button
               type="button"
@@ -531,6 +543,12 @@ export function StoreBuilderClient({
           />
         </section>
       </div>
+
+      {/* AI Store Generator Modal */}
+      <AiStoreGeneratorModal
+        isOpen={isAiModalOpen}
+        onClose={() => setIsAiModalOpen(false)}
+      />
     </div>
   );
 }

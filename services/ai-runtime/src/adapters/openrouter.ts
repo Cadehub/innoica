@@ -17,17 +17,18 @@ export interface LLMGenerateOptions {
   temperature?: number;
   messages: LLMMessage[];
   maxTokens?: number;
+  responseFormat?: { type: 'json_object' };
 }
 
 export async function callOpenRouter(options: LLMGenerateOptions): Promise<string> {
-  const { apiKey, model, temperature = 0.7, messages, maxTokens = 1000 } = options;
+  const { apiKey, model, temperature = 0.7, messages, maxTokens = 1000, responseFormat } = options;
 
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://agents.innoica.com',
+      'HTTP-Referer': 'https://innoica.cbservices.services',
       'X-Title': 'INNOICA WhatsApp Agents',
     },
     body: JSON.stringify({
@@ -35,6 +36,7 @@ export async function callOpenRouter(options: LLMGenerateOptions): Promise<strin
       temperature,
       messages,
       max_tokens: maxTokens,
+      ...(responseFormat ? { response_format: responseFormat } : {}),
     }),
   });
 

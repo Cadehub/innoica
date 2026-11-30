@@ -26,6 +26,8 @@ interface CatalogGridSectionProps {
   categories?: CategoryFilterItem[];
   storeSlug: string;
   themeColor?: string;
+  whatsappPhone?: string | null;
+  orderMode?: string;
 }
 
 export function CatalogGridSection({
@@ -34,6 +36,8 @@ export function CatalogGridSection({
   categories = [],
   storeSlug,
   themeColor = '#25D366',
+  whatsappPhone,
+  orderMode,
 }: CatalogGridSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -161,6 +165,8 @@ export function CatalogGridSection({
               product={product}
               storeSlug={storeSlug}
               themeColor={themeColor}
+              whatsappPhone={whatsappPhone}
+              orderMode={orderMode}
             />
           ))}
         </div>

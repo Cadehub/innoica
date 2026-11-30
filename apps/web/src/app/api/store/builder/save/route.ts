@@ -10,9 +10,9 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-
-    const gateResponse = assertCommerceApiAccess(ctx);
-    if (gateResponse) return gateResponse;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     const body = await request.json();
     const { action = 'publish', layout } = body;

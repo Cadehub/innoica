@@ -90,3 +90,39 @@ sequenceDiagram
 
 ### Règle d'Or :
 Aucune réponse IA ne doit jamais être envoyée si un opérateur humain est intervenu sur la conversation. La vérification atomique juste avant l'envoi garantit l'absence de collision temporelle.
+
+---
+
+## 5. Moteur d'Exécution Opérateur (`AIOperatorEngine`)
+
+### 5.1 Boucle Décisionnelle et Exécution Réelle
+L'`AIOperatorEngine` traite les requêtes d'instructions utilisateur via l'endpoint `POST /api/operator/chat` :
+1. **Validation & Isolation** : Vérifie l'appartenance de l'agent au workspace (`workspace_id`) et récupère la conversation active (`agent_conversations`).
+2. **Enregistrement du message utilisateur** : Persiste le message dans `agent_messages`.
+3. **Analyse de l'instruction & Décomposition** :
+   - Détection des actions requises (création/modification de contact, mémoire, tâche, mission, délégation).
+   - Identification des arguments clés (noms, numéros E.164, critères, assignations).
+   - Détection d'informations manquantes : si un paramètre critique manque, une question claire est formulée sans interrompre le suivi contextuel.
+4. **Vérification des Permissions Granulaires** :
+   - Avant chaque appel d'outil, vérification via RPC PostgreSQL `worker_operator_check_permission`.
+   - Si la permission est désactivée (`is_allowed = false`), l'outil est rejeté avec statut `rejected` et une explication claire est transmise à l'utilisateur.
+5. **Exécution des Outils Métier Réels via `ToolRegistry`** :
+   - Exécution directe sur PostgreSQL (`contacts`, `agent_memory`, `internal_tasks`, `agent_delegations`, etc.).
+   - Clé d'idempotence et journalisation d'étape.
+6. **Vérification Post-Exécution en Base de Données** :
+   - Chaque action réussie est confirmée (`verified: true`) avec référence ID et détail factuel.
+   - Si l'outil échoue, l'erreur réelle est rapportée sans faux positifs.
+7. **Persistance de la Réponse de l'Agent** :
+   - Message agent inséré dans `agent_messages` avec trace JSONB complète des outils exécutés (`tool_calls`).
+
+### 5.2 Outils Opérateur Enregistrés
+- `upsert_contact` : Création ou mise à jour de fiche contact/client.
+- `update_contact` : Modification ciblée d'attributs d'un contact existant.
+- `search_contacts` : Recherche de contacts par nom, rôle ou numéro.
+- `add_agent_note` : Enregistrement d'une note ou préférence dans `agent_memory`.
+- `get_agent_memory` : Consultation de la mémoire opérationnelle de l'agent.
+- `create_internal_task` : Création et assignation de tâche interne dans `internal_tasks`.
+- `create_persistent_mission` : Lancement d'une mission asynchrone persistante (`automation_executions`).
+- `get_mission_status` : Consultation de l'état d'avancement d'une mission.
+- `delegate_to_agent` : Délégation d'une sous-tâche à un autre agent du workspace (`agent_delegations`).
+

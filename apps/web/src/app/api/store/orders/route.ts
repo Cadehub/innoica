@@ -18,8 +18,9 @@ export async function PATCH(request: NextRequest) {
   try {
     const supabase = await createClient();
     const ctx = await getActiveWorkspaceContext(supabase);
-    const gate = assertCommerceApiAccess(ctx);
-    if (gate) return gate;
+    if (!ctx || !ctx.workspace) {
+      return NextResponse.json({ success: false, error: 'Non authentifié' }, { status: 401 });
+    }
 
     let body: unknown;
     try {

@@ -16,8 +16,8 @@ async function main() {
 
   try {
     await server.listen({ port: PORT, host: HOST });
-    console.log(`[Ingestion-Worker] 📚 innoica-ingestion-worker en écoute sur http://${HOST}:${PORT}`);
-    console.log(`[Ingestion-Worker] 🛡️ Protection SSRF stricte active sur toutes les requêtes HTTP`);
+    console.log(`[Ingestion-Worker] [Server] innoica-ingestion-worker en écoute sur http://${HOST}:${PORT}`);
+    console.log(`[Ingestion-Worker] [Security] Protection SSRF stricte active sur toutes les requêtes HTTP`);
   } catch (err) {
     console.error('[Ingestion-Worker] Erreur démarrage serveur:', err);
     process.exit(1);

@@ -7,6 +7,17 @@ import { LLMGenerateOptions } from './openrouter.js';
 export async function callGroq(options: LLMGenerateOptions): Promise<string> {
   const { apiKey, model, temperature = 0.7, messages, maxTokens = 3072 } = options;
 
+  const requestBody: Record<string, any> = {
+    model,
+    temperature,
+    messages,
+    max_tokens: maxTokens,
+  };
+
+  if (model.startsWith('openai/gpt-oss')) {
+    requestBody.reasoning_format = 'hidden';
+  }
+
   const doFetch = () =>
     fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -14,13 +25,7 @@ export async function callGroq(options: LLMGenerateOptions): Promise<string> {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        temperature,
-        messages,
-        max_tokens: maxTokens,
-        reasoning_format: 'hidden',
-      }),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(25000),
     });
 

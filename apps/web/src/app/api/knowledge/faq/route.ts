@@ -14,7 +14,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { agentId, question, answer } = parseRes.data;
+    const { agentId, question, answer, scope, targetGroupJids, usageContext, purpose } = parseRes.data;
     const supabase = await createClient();
     const access = await verifyAgentAccess(supabase, agentId);
     if (access.error) {
@@ -27,6 +27,10 @@ export async function POST(request: Request) {
       sourceType: 'faq',
       title: question,
       rawContent: formattedFaq,
+      scope,
+      targetGroupJids,
+      usageContext,
+      purpose,
     });
 
     return NextResponse.json({
