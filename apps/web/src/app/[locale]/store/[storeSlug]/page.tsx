@@ -100,10 +100,8 @@ export default async function StoreHomePage({ params }: StoreHomePageProps) {
   } else {
     resolvedOrderPhone =
       botPhone ||
-      store.whatsapp_phone ||
       (builderLayout.whatsapp_phone as string) ||
-      store.notification_phone ||
-      null;
+      '237695923604';
   }
 
   if (resolvedOrderPhone) {

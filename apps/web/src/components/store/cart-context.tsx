@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useRef 
 
 export interface CartItem {
   productId: string;
+  slug?: string;
   variantId?: string | null;
   quantity: number;
   title: string;

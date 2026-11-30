@@ -39,12 +39,12 @@ export function FloatingWhatsAppActionBar({
   const handleOrderAction = () => {
     if (orderMode === 'whatsapp_direct' && totalCount > 0) {
       const itemsList = items
-        .map(
-          (it) =>
-            `- ${it.title}${it.variantTitle ? ` (${it.variantTitle})` : ''} x${it.quantity} (${Math.round(
-              it.priceXaf * it.quantity
-            ).toLocaleString('fr-FR')} FCFA)`
-        )
+        .map((it) => {
+          const directLink = it.slug ? `\n  Lien : ${origin}/store/${storeSlug}/products/${it.slug}` : '';
+          return `- ${it.title}${it.variantTitle ? ` (${it.variantTitle})` : ''} x${it.quantity} (${Math.round(
+            it.priceXaf * it.quantity
+          ).toLocaleString('fr-FR')} FCFA)${directLink}`;
+        })
         .join('\n');
       const orderMsg = `Bonjour ${storeName}, je souhaite commander sur votre boutique :\n${itemsList}\n\nTotal : ${formattedTotal} FCFA\n${storeUrl}\n\nPouvez-vous enregistrer ma commande ?`;
       const waUrl = cleanPhone

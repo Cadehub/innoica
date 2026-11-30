@@ -135,10 +135,8 @@ export default async function StoreLayout({
   } else {
     storeWhatsappPhone =
       botPhone ||
-      store.whatsapp_phone ||
       (layout.whatsapp_phone as string) ||
-      store.notification_phone ||
-      null;
+      '237695923604';
   }
 
   if (storeWhatsappPhone) {

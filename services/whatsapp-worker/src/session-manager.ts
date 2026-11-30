@@ -298,7 +298,7 @@ export class WhatsAppSessionManager {
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
       syncFullHistory: false,
-      generateHighQualityLinkPreview: false,
+      generateHighQualityLinkPreview: true,
       shouldIgnoreJid: (jid: string) => this.shouldIgnoreRemoteJid(jid),
       getMessage: async (key: proto.IMessageKey) => (key.id ? this.messageStore.get(key.id) : undefined),
     });

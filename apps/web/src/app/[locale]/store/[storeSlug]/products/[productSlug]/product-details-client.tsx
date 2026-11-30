@@ -108,6 +108,7 @@ export function ProductDetailsClient({
 
     addItem({
       productId: product.id,
+      slug: product.slug,
       variantId: selectedVariant?.id || null,
       title: product.title,
       variantTitle: selectedVariant?.title || null,

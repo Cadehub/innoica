@@ -165,10 +165,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
   } else {
     resolvedPhone =
       botPhone ||
-      store.whatsapp_phone ||
       (layout.whatsapp_phone as string) ||
-      store.notification_phone ||
-      extractMerchantPhone(store.builder_layout, store.description);
+      '237695923604';
   }
 
   if (resolvedPhone) {

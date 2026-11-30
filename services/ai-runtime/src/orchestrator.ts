@@ -603,7 +603,7 @@ export class AIOrchestrator {
         catalogPayloadData = catalogPayload as CatalogContextPayload;
         catalogContext = buildCatalogContextBlock(
           catalogPayloadData,
-          process.env.NEXT_PUBLIC_APP_URL || undefined
+          process.env.NEXT_PUBLIC_APP_URL || process.env.PUBLIC_APP_URL || 'https://innoica.cbservices.services'
         );
       } catch (catalogErr: any) {
         console.warn('[AI-Runtime] Catalogue indisponible (ignoré):', catalogErr?.message);

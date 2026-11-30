@@ -53,16 +53,16 @@ export function CartDrawer({
       rawDigits.length === 9 && (rawDigits.startsWith('6') || rawDigits.startsWith('2'))
         ? `237${rawDigits}`
         : rawDigits;
+    const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services');
     const itemsList = items
-      .map(
-        (it) =>
-          `- ${it.title}${it.variantTitle ? ` (${it.variantTitle})` : ''} x${it.quantity} (${Math.round(
-            it.priceXaf * it.quantity
-          ).toLocaleString('fr-FR')} FCFA)`
-      )
+      .map((it) => {
+        const directLink = it.slug ? `\n  Lien : ${origin}/store/${storeSlug}/products/${it.slug}` : '';
+        return `- ${it.title}${it.variantTitle ? ` (${it.variantTitle})` : ''} x${it.quantity} (${Math.round(
+          it.priceXaf * it.quantity
+        ).toLocaleString('fr-FR')} FCFA)${directLink}`;
+      })
       .join('\n');
     const formattedTotal = Math.round(subtotalXaf).toLocaleString('fr-FR');
-    const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || 'https://innoica.cbservices.services');
     const storeUrl = `${origin}/store/${storeSlug}`;
     const orderMsg = `Bonjour ${storeName}, je souhaite commander sur votre boutique :\n${itemsList}\n\nTotal : ${formattedTotal} FCFA\n${storeUrl}\n\nPouvez-vous enregistrer ma commande ?`;
     const waUrl = cleanPhone

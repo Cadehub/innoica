@@ -77,6 +77,7 @@ export function ProductCard({
 
     addItem({
       productId: product.id,
+      slug: product.slug,
       title: product.title,
       priceXaf: product.base_price_xaf,
       compareAtPriceXaf: product.compare_at_price_xaf,
