@@ -32,6 +32,7 @@ export interface ActiveSession {
   lastActivityAt?: number;
   reconnectTimer?: NodeJS.Timeout;
   watchdogTimer?: NodeJS.Timeout;
+  presenceTimer?: NodeJS.Timeout;
 }
 
 export class WhatsAppSessionManager {
@@ -133,6 +134,10 @@ export class WhatsAppSessionManager {
       clearInterval(session.watchdogTimer);
       session.watchdogTimer = undefined;
     }
+    if (session.presenceTimer) {
+      clearInterval(session.presenceTimer);
+      session.presenceTimer = undefined;
+    }
   }
 
   private enqueueChatTask(queueKey: string, task: () => Promise<void>) {
@@ -153,7 +158,26 @@ export class WhatsAppSessionManager {
     if (!session || session.sock !== sock) return;
     if (session.watchdogTimer) {
       clearInterval(session.watchdogTimer);
+      session.watchdogTimer = undefined;
     }
+    if (session.presenceTimer) {
+      clearInterval(session.presenceTimer);
+      session.presenceTimer = undefined;
+    }
+
+    // Heartbeat de présence active toutes les 12 secondes pour maintenir la session éveillée et réceptive sur Meta
+    session.presenceTimer = setInterval(async () => {
+      const cur = this.sessions.get(agentId);
+      if (!cur || cur.sock !== sock || cur.status !== 'connected') {
+        if (session.presenceTimer) clearInterval(session.presenceTimer);
+        return;
+      }
+      try {
+        await sock.sendPresenceUpdate('available');
+      } catch (err: any) {
+        this.logger.debug(`[WA-Worker] Présence keepalive error (${err?.message})`);
+      }
+    }, 12000);
 
     let consecutiveFailures = 0;
 
@@ -299,10 +323,10 @@ export class WhatsAppSessionManager {
       printQRInTerminal: false, // INTERDICTION ABSOLUE DU QR
       logger: baileysLogger,
       browser: browserConfig,
-      markOnlineOnConnect: false,
+      markOnlineOnConnect: true,
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
-      syncFullHistory: false,
+      syncFullHistory: true,
       generateHighQualityLinkPreview: true,
       shouldIgnoreJid: (jid: string) => this.shouldIgnoreRemoteJid(jid),
       cachedGroupMetadata: async (jid: string) => this.getCachedGroupMetadata(agentId, jid),
