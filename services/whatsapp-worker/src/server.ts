@@ -22,6 +22,20 @@ export function createWorkerServer(sessionManager: WhatsAppSessionManager): Fast
     return { status: 'healthy', service: 'innoica-whatsapp-worker', timestamp: new Date().toISOString() };
   });
 
+  // Endpoint pour récupérer le numéro WhatsApp du bot actif (utilisé par la vitrine web pour que les clients discutent avec le bot)
+  app.get('/api/active-bot-phone', async (request, reply) => {
+    const active = sessionManager.getAllActiveSessions();
+    const connected = active.find((s) => s.status === 'connected' && s.phoneNumber);
+    if (connected) {
+      return reply.send({
+        ok: true,
+        phoneNumber: connected.phoneNumber,
+        agentId: connected.agentId,
+      });
+    }
+    return reply.status(404).send({ ok: false, error: 'Aucun bot WhatsApp actif connecté' });
+  });
+
   // 1. Demande de Pairing Code (PAIRING CODE ONLY — NO QR CODE)
   app.post('/api/sessions/pair', async (request, reply) => {
     const parseResult = requestPairingCodeSchema.safeParse(request.body);
@@ -79,10 +93,25 @@ export function createWorkerServer(sessionManager: WhatsAppSessionManager): Fast
       mediaType?: 'image' | 'document' | 'audio';
       fileName?: string;
       caption?: string;
+      quotedMessageId?: string;
+      participantJid?: string;
+      participant?: string;
+      mentions?: string[];
     };
   }>('/api/sessions/:agentId/send', async (request, reply) => {
     const { agentId } = request.params;
-    const { toPhone, text, mediaUrl, mediaType, fileName, caption } = request.body || {};
+    const {
+      toPhone,
+      text,
+      mediaUrl,
+      mediaType,
+      fileName,
+      caption,
+      quotedMessageId,
+      participantJid,
+      participant,
+      mentions,
+    } = request.body || {};
 
     if (!toPhone || (!text && !mediaUrl)) {
       return reply.status(400).send({ error: 'toPhone et text (ou mediaUrl) sont requis' });
@@ -90,19 +119,32 @@ export function createWorkerServer(sessionManager: WhatsAppSessionManager): Fast
 
     try {
       if (mediaUrl) {
-        const result = await sessionManager.sendMediaMessage(agentId, toPhone, {
-          type: mediaType || 'image',
-          url: mediaUrl,
-          fileName,
-          caption: caption || text || '',
-        });
+        const result = await sessionManager.sendMediaMessage(
+          agentId,
+          toPhone,
+          {
+            type: mediaType || 'image',
+            url: mediaUrl,
+            fileName,
+            caption: caption || text || '',
+          },
+          {
+            quotedMessageId,
+            participant: participantJid || participant,
+            mentions,
+          }
+        );
         return reply.send({
           success: true,
           messageId: result.messageId,
         });
       }
 
-      const result = await sessionManager.sendMessage(agentId, toPhone, text || '');
+      const result = await sessionManager.sendMessage(agentId, toPhone, text || '', {
+        quotedMessageId,
+        participant: participantJid || participant,
+        mentions,
+      });
       return reply.send({
         success: true,
         messageId: result.messageId,
@@ -116,6 +158,91 @@ export function createWorkerServer(sessionManager: WhatsAppSessionManager): Fast
     }
   });
 
+  // 3-bis. Endpoint direct d'envoi de messages inter-services
+  app.post<{
+    Body: {
+      agentId?: string;
+      toPhone?: string;
+      to?: string;
+      text?: string;
+      mediaUrl?: string;
+      mediaType?: 'image' | 'document' | 'audio';
+    };
+  }>('/api/messages/send', async (request, reply) => {
+    const { agentId, toPhone, to, text, mediaUrl, mediaType } = request.body || {};
+    let targetPhone = toPhone || to;
+    if (!targetPhone) {
+      return reply.status(400).send({ error: 'toPhone ou to est requis' });
+    }
+
+    // Normalize Cameroon 9-digit phones
+    const digits = targetPhone.replace(/\D/g, '');
+    if (digits.length === 9 && digits.startsWith('6')) {
+      targetPhone = `237${digits}`;
+    }
+
+    // Find agent if not explicitly passed
+    let effectiveAgentId = agentId;
+    if (!effectiveAgentId) {
+      const activeSessions = sessionManager.getAllActiveSessions();
+      effectiveAgentId = activeSessions[0]?.agentId;
+    }
+
+    if (!effectiveAgentId) {
+      return reply.status(400).send({ error: 'Aucun agent WhatsApp connecté disponible' });
+    }
+
+    try {
+      if (mediaUrl) {
+        const result = await sessionManager.sendMediaMessage(
+          effectiveAgentId,
+          targetPhone,
+          {
+            type: mediaType || 'image',
+            url: mediaUrl,
+            caption: text || '',
+          }
+        );
+        return reply.send({ success: true, messageId: result.messageId });
+      }
+
+      const result = await sessionManager.sendMessage(effectiveAgentId, targetPhone, text || '');
+      return reply.send({ success: true, messageId: result.messageId });
+    } catch (err: any) {
+      request.log.error(err, `Erreur envoi message inter-services agent ${effectiveAgentId}`);
+      return reply.status(500).send({
+        success: false,
+        error: err.message || 'Échec d\'envoi du message',
+      });
+    }
+  });
+
+  // 3a. Suppression de message (modération ou révocation)
+  app.post<{
+    Params: { agentId: string };
+    Body: { toJid: string; messageId: string; fromMe?: boolean; participant?: string };
+  }>('/api/sessions/:agentId/delete', async (request, reply) => {
+    const { agentId } = request.params;
+    const { toJid, messageId, fromMe = false, participant } = request.body || {};
+
+    if (!toJid || !messageId) {
+      return reply.status(400).send({ error: 'toJid et messageId sont requis' });
+    }
+
+    try {
+      const ok = await sessionManager.deleteMessage(agentId, toJid, {
+        remoteJid: toJid,
+        id: messageId,
+        fromMe,
+        ...(participant ? { participant } : {}),
+      });
+      return reply.send({ success: ok });
+    } catch (err: any) {
+      request.log.error(err, `Erreur suppression message WhatsApp agent ${agentId}`);
+      return reply.status(500).send({ success: false, error: err.message });
+    }
+  });
+
   // 3a-bis. Envoi direct d'un message multimédia (image, PDF, audio)
   app.post<{
     Params: { agentId: string };
@@ -125,22 +252,34 @@ export function createWorkerServer(sessionManager: WhatsAppSessionManager): Fast
       mediaType?: 'image' | 'document' | 'audio';
       fileName?: string;
       caption?: string;
+      quotedMessageId?: string;
+      participantJid?: string;
+      mentions?: string[];
     };
   }>('/api/sessions/:agentId/send-media', async (request, reply) => {
     const { agentId } = request.params;
-    const { toPhone, mediaUrl, mediaType, fileName, caption } = request.body || {};
+    const { toPhone, mediaUrl, mediaType, fileName, caption, quotedMessageId, participantJid, mentions } = request.body || {};
 
     if (!toPhone || !mediaUrl) {
       return reply.status(400).send({ error: 'toPhone et mediaUrl sont requis' });
     }
 
     try {
-      const result = await sessionManager.sendMediaMessage(agentId, toPhone, {
-        type: mediaType || 'image',
-        url: mediaUrl,
-        fileName,
-        caption,
-      });
+      const result = await sessionManager.sendMediaMessage(
+        agentId,
+        toPhone,
+        {
+          type: mediaType || 'image',
+          url: mediaUrl,
+          fileName,
+          caption,
+        },
+        {
+          quotedMessageId,
+          participant: participantJid,
+          mentions,
+        }
+      );
       return reply.send({
         success: true,
         messageId: result.messageId,
@@ -218,17 +357,28 @@ export function createWorkerServer(sessionManager: WhatsAppSessionManager): Fast
   // 5.3 Envoi d'un message dans un groupe
   app.post<{
     Params: { agentId: string };
-    Body: { groupJid: string; text: string };
+    Body: {
+      groupJid: string;
+      text: string;
+      quotedMessageId?: string;
+      participantJid?: string;
+      participant?: string;
+      mentions?: string[];
+    };
   }>('/api/sessions/:agentId/groups/send', async (request, reply) => {
     const { agentId } = request.params;
-    const { groupJid, text } = request.body || {};
+    const { groupJid, text, quotedMessageId, participantJid, participant, mentions } = request.body || {};
 
     if (!groupJid || !text) {
       return reply.status(400).send({ error: 'groupJid et text sont requis' });
     }
 
     try {
-      const result = await sessionManager.sendMessage(agentId, groupJid, text);
+      const result = await sessionManager.sendMessage(agentId, groupJid, text, {
+        quotedMessageId,
+        participant: participantJid || participant,
+        mentions,
+      });
       return reply.send({ success: true, messageId: result.messageId });
     } catch (err: any) {
       return reply.status(500).send({ success: false, error: err.message });

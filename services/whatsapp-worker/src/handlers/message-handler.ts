@@ -5,7 +5,15 @@
 
 import { proto } from '@whiskeysockets/baileys';
 import { createWorkerSupabaseClient } from '@innoica/database';
-import { normalizePhoneNumberForBaileys, type VoiceMessageMetadata, type ImageMessageMetadata } from '@innoica/shared';
+import {
+  normalizePhoneNumberForBaileys,
+  type VoiceMessageMetadata,
+  type ImageMessageMetadata,
+} from '@innoica/shared';
+import {
+  DocumentService,
+  MAX_DOCUMENT_BYTES,
+} from '@innoica/shared/server';
 import {
   extractAudioDescriptor,
   inspectAudioMagicBytes,
@@ -28,6 +36,15 @@ export interface MessageHandlerOptions {
   speechWorkerEndpoint?: string;
   mediaDownloader?: MediaDownloader;
   presenceSender?: (agentId: string, toJid: string, presence: 'composing' | 'paused' | 'recording') => Promise<void>;
+  messageDeleter?: (agentId: string, toJid: string, messageKey: proto.IMessageKey) => Promise<boolean>;
+  messageSender?: (
+    agentId: string,
+    toPhone: string,
+    text: string,
+    options?: { quotedMessageId?: string; participant?: string; mentions?: string[] }
+  ) => Promise<{ messageId: string }>;
+  groupParticipantManager?: (agentId: string, groupJid: string, participants: string[], action: 'add' | 'remove' | 'promote' | 'demote') => Promise<any>;
+  groupMetadataFetcher?: (agentId: string, groupJid: string) => Promise<any>;
 }
 
 export class WhatsAppMessageHandler {
@@ -36,6 +53,17 @@ export class WhatsAppMessageHandler {
   private speechWorkerEndpoint: string;
   private mediaDownloader?: MediaDownloader;
   private presenceSender?: (agentId: string, toJid: string, presence: 'composing' | 'paused' | 'recording') => Promise<void>;
+  private messageDeleter?: (agentId: string, toJid: string, messageKey: proto.IMessageKey) => Promise<boolean>;
+  private messageSender?: (
+    agentId: string,
+    toPhone: string,
+    text: string,
+    options?: { quotedMessageId?: string; participant?: string; mentions?: string[] }
+  ) => Promise<{ messageId: string }>;
+  private groupParticipantManager?: (agentId: string, groupJid: string, participants: string[], action: 'add' | 'remove' | 'promote' | 'demote') => Promise<any>;
+  private groupMetadataFetcher?: (agentId: string, groupJid: string) => Promise<any>;
+  private documentService = new DocumentService();
+  private lastGroupSpontaneousReplyTime = new Map<string, number>();
 
   constructor(
     aiRuntimeEndpoint = process.env.AI_RUNTIME_URL || 'http://localhost:4002',
@@ -46,6 +74,10 @@ export class WhatsAppMessageHandler {
       options?.speechWorkerEndpoint || process.env.SPEECH_WORKER_URL || 'http://localhost:4004';
     this.mediaDownloader = options?.mediaDownloader;
     this.presenceSender = options?.presenceSender;
+    this.messageDeleter = options?.messageDeleter;
+    this.messageSender = options?.messageSender;
+    this.groupParticipantManager = options?.groupParticipantManager;
+    this.groupMetadataFetcher = options?.groupMetadataFetcher;
   }
 
   private extractMessageText(message: proto.IMessage | null | undefined): string {
@@ -115,13 +147,17 @@ export class WhatsAppMessageHandler {
     }
   }
 
-  public async handleIncomingMessage(agentId: string, msg: proto.IWebMessageInfo): Promise<void> {
+  public async handleIncomingMessage(
+    agentId: string,
+    msg: proto.IWebMessageInfo,
+    options?: { skipAi?: boolean }
+  ): Promise<void> {
     const rawJid = msg.key?.remoteJid;
     if (!rawJid || !msg.message) return;
 
     // 1. Filtrage et routage spécifique pour les Groupes WhatsApp (@g.us)
     if (rawJid.endsWith('@g.us')) {
-      await this.handleIncomingGroupMessage(agentId, rawJid, msg);
+      await this.handleIncomingGroupMessage(agentId, rawJid, msg, options);
       return;
     }
 
@@ -158,8 +194,8 @@ export class WhatsAppMessageHandler {
     // pour s'afficher dans son fil de discussion actif sur son téléphone !
     const destinationJid = rawJid;
 
-    // Indiquer immédiatement en temps réel que le bot écrit ('composing') dans le chat actif
-    if (this.presenceSender && destinationJid) {
+    // Indiquer immédiatement en temps réel que le bot écrit ('composing') dans le chat actif UNIQUEMENT si l'IA va répondre
+    if (!options?.skipAi && this.presenceSender && destinationJid) {
       this.presenceSender(agentId, destinationJid, 'composing').catch(() => {});
     }
 
@@ -174,9 +210,32 @@ export class WhatsAppMessageHandler {
           waMessageId,
           imageDescriptor,
           msg,
+          skipAi: options?.skipAi,
         });
       } finally {
-        if (this.presenceSender && destinationJid) {
+        if (!options?.skipAi && this.presenceSender && destinationJid) {
+          this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
+        }
+      }
+      return;
+    }
+
+    const unwrappedMsg = unwrapProtoMessage(msg.message);
+    const docMessage = unwrappedMsg?.documentMessage;
+    if (docMessage) {
+      try {
+        await this.handleIncomingDocumentMessage({
+          agentId,
+          rawJid: destinationJid,
+          contactPhoneNumber,
+          pushName: msg.pushName || '',
+          waMessageId,
+          docMessage,
+          msg,
+          skipAi: options?.skipAi,
+        });
+      } finally {
+        if (!options?.skipAi && this.presenceSender && destinationJid) {
           this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
         }
       }
@@ -184,6 +243,7 @@ export class WhatsAppMessageHandler {
     }
 
     const textContent = this.extractMessageText(msg.message);
+    const quotedMessageId = (unwrappedMsg as any)?.extendedTextMessage?.contextInfo?.stanzaId as string | undefined;
     if (textContent.trim()) {
       try {
         await this.handleIncomingTextMessage({
@@ -193,9 +253,11 @@ export class WhatsAppMessageHandler {
           pushName: msg.pushName || '',
           waMessageId,
           textContent,
+          quotedMessageId,
+          skipAi: options?.skipAi,
         });
       } finally {
-        if (this.presenceSender && destinationJid) {
+        if (!options?.skipAi && this.presenceSender && destinationJid) {
           this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
         }
       }
@@ -204,7 +266,7 @@ export class WhatsAppMessageHandler {
 
     const audioDescriptor = extractAudioDescriptor(msg.message);
     if (!audioDescriptor) {
-      if (this.presenceSender && destinationJid) {
+      if (!options?.skipAi && this.presenceSender && destinationJid) {
         this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
       }
       const unwrappedKeys = Object.keys(unwrapProtoMessage(msg.message) || {});
@@ -223,9 +285,10 @@ export class WhatsAppMessageHandler {
         pushName: msg.pushName || '',
         waMessageId,
         audioDescriptor,
+        skipAi: options?.skipAi,
       });
     } finally {
-      if (this.presenceSender && destinationJid) {
+      if (!options?.skipAi && this.presenceSender && destinationJid) {
         this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
       }
     }
@@ -238,6 +301,8 @@ export class WhatsAppMessageHandler {
     pushName: string;
     waMessageId: string;
     textContent: string;
+    quotedMessageId?: string;
+    skipAi?: boolean;
   }): Promise<void> {
     const { data: ingestRes, error: ingestErr } = await this.supabase.rpc('worker_ingest_inbound_message', {
       p_agent_id: params.agentId,
@@ -266,6 +331,11 @@ export class WhatsAppMessageHandler {
       workspaceId?: string;
     };
 
+    if (params.skipAi) {
+      console.info(`[Message-Handler] Message texte ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
+      return;
+    }
+
     if (agentStatus !== 'active' && agentStatus !== 'connected') {
       console.info(`[Message-Handler] Agent ${params.agentId} inactif (statut: ${agentStatus}).`);
       return;
@@ -277,6 +347,67 @@ export class WhatsAppMessageHandler {
 
     const idempotencyKey = params.waMessageId ? `wa:${params.agentId}:${params.waMessageId}` : `msg:${messageId}`;
 
+    // Interception de réponse du responsable de commandes via "@reponse <texte>"
+    if (params.textContent.trim().toLowerCase().startsWith('@reponse') && workspaceId && this.messageSender) {
+      const answer = params.textContent.replace(/^@reponse\s*/i, '').trim();
+      if (answer) {
+        try {
+          const { data: logs } = await this.supabase
+            .from('workspace_audit_logs')
+            .select('message, created_at')
+            .eq('workspace_id', workspaceId)
+            .eq('event_type', 'order_escalation_requested')
+            .order('created_at', { ascending: false })
+            .limit(1);
+
+          if (logs && logs.length > 0) {
+            const phoneMatch = logs[0].message?.match(/client\s+([+0-9]+)/i);
+            const targetPhone = phoneMatch ? phoneMatch[1] : null;
+            if (targetPhone) {
+              await this.messageSender(params.agentId, targetPhone, answer);
+              await this.messageSender(
+                params.agentId,
+                params.contactPhoneNumber,
+                `Confirmation : votre réponse a bien été transmise au client ${targetPhone}.`
+              );
+              return;
+            }
+          }
+        } catch (e) {
+          console.error('[Message-Handler] Erreur routage escalade @reponse:', e);
+        }
+      }
+    }
+
+    if (workspaceId) {
+      try {
+        const engineRes = await fetch(`${this.aiRuntimeEndpoint}/api/engine/route-event`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId,
+            agentId: params.agentId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            contactName: params.pushName,
+            messageText: params.textContent,
+            waMessageId: params.waMessageId,
+            quotedWaMessageId: params.quotedMessageId,
+          }),
+          signal: AbortSignal.timeout(3000),
+        });
+
+        if (engineRes.ok) {
+          const engineData = (await engineRes.json()) as any;
+          if (engineData.matched && (engineData.action === 'resumed_execution' || engineData.action === 'triggered_execution')) {
+            console.info(`[Message-Handler] Message pris en charge par l'automatisation (${engineData.action})`);
+            return;
+          }
+        }
+      } catch (engineErr) {
+        // En cas d'erreur ou timeout du moteur, le bot ne devient JAMAIS muet et continue son flux IA normal
+      }
+    }
+
     await this.dispatchToAiRuntime(
       {
         agentId: params.agentId,
@@ -286,6 +417,7 @@ export class WhatsAppMessageHandler {
         incomingMessage: params.textContent,
         incomingMessageType: 'text',
         idempotencyKey,
+        quotedMessageId: params.waMessageId,
       },
       workspaceId
     );
@@ -299,6 +431,7 @@ export class WhatsAppMessageHandler {
     waMessageId: string;
     imageDescriptor: IncomingImageDescriptor;
     msg: proto.IWebMessageInfo;
+    skipAi?: boolean;
   }): Promise<void> {
     const captionText = (params.imageDescriptor.caption || '').trim();
     const placeholderContent = captionText ? `[Photo] ${captionText}` : '[Photo]';
@@ -337,6 +470,11 @@ export class WhatsAppMessageHandler {
       messageId: string;
       workspaceId?: string;
     };
+
+    if (params.skipAi) {
+      console.info(`[Message-Handler] Message image ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
+      return;
+    }
 
     if (agentStatus !== 'active' && agentStatus !== 'connected') {
       console.info(`[Message-Handler] Agent ${params.agentId} inactif (statut: ${agentStatus}).`);
@@ -428,6 +566,23 @@ export class WhatsAppMessageHandler {
       const mimeType = detectedFormat === 'jpeg' ? 'image/jpeg' : detectedFormat === 'png' ? 'image/png' : 'image/webp';
       const base64Data = imageBuffer.toString('base64');
 
+      if (typeof this.supabase?.from === 'function' && imageBuffer.length <= 1048576 && messageId) {
+        try {
+          await this.supabase
+            .from('messages')
+            .update({
+              image_metadata: {
+                ...initialMeta,
+                mimeType,
+                dataUrl: `data:${mimeType};base64,${base64Data}`,
+              },
+            })
+            .eq('id', messageId);
+        } catch {
+          // ignore
+        }
+      }
+
       await this.dispatchToAiRuntime(
         {
           agentId: params.agentId,
@@ -442,6 +597,7 @@ export class WhatsAppMessageHandler {
             caption: params.imageDescriptor.caption || undefined,
           },
           idempotencyKey,
+          quotedMessageId: params.waMessageId,
         },
         workspaceId
       );
@@ -472,6 +628,137 @@ export class WhatsAppMessageHandler {
     }
   }
 
+  private async handleIncomingDocumentMessage(params: {
+    agentId: string;
+    rawJid: string;
+    contactPhoneNumber: string;
+    pushName: string;
+    waMessageId: string;
+    docMessage: proto.Message.IDocumentMessage;
+    msg: proto.IWebMessageInfo;
+    skipAi?: boolean;
+  }): Promise<void> {
+    const fileName = params.docMessage.fileName || 'document';
+    const mimeType = params.docMessage.mimetype || 'application/octet-stream';
+    const fileLength = Number(params.docMessage.fileLength || 0);
+    const caption = params.docMessage.caption || '';
+    const placeholderContent = `[Document: ${fileName}]${caption ? ` ${caption}` : ''}`;
+
+    const { data: ingestRes, error: ingestErr } = await this.supabase.rpc('worker_ingest_inbound_message', {
+      p_agent_id: params.agentId,
+      p_contact_phone: params.contactPhoneNumber,
+      p_push_name: params.pushName,
+      p_wa_message_id: params.waMessageId,
+      p_content: placeholderContent,
+      p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+      p_message_type: 'document',
+      p_image_metadata: null,
+    });
+
+    if (ingestErr || !ingestRes || !ingestRes.ok) {
+      console.error('[Message-Handler] Erreur ingestion message document:', ingestErr || ingestRes);
+      return;
+    }
+
+    const { workspaceId, agentStatus, controlMode, conversationId, messageId } = ingestRes;
+
+    if (params.skipAi) {
+      console.info(`[Message-Handler] Message document ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
+      return;
+    }
+    if (agentStatus !== 'active' && agentStatus !== 'connected') return;
+    if (controlMode === 'human_takeover' || controlMode === 'paused') return;
+
+    if (!this.mediaDownloader) {
+      console.warn('[Message-Handler] Aucun mediaDownloader configuré pour télécharger le document');
+      return;
+    }
+
+    let docBuffer: Buffer | null = null;
+    try {
+      docBuffer = await this.mediaDownloader(params.agentId, params.msg);
+      if (!docBuffer || docBuffer.length === 0) {
+        throw new Error('Buffer de document vide');
+      }
+
+      const extraction = await this.documentService.extractDocumentContent(docBuffer, fileName, mimeType);
+
+      if (typeof this.supabase?.from === 'function' && messageId && docBuffer) {
+        try {
+          await this.supabase
+            .from('messages')
+            .update({
+              document_metadata: {
+                fileName,
+                mimeType,
+                fileSizeBytes: docBuffer.length,
+                format: extraction.format,
+                pageCount: extraction.pageCount,
+                processingStatus: 'completed',
+                dataUrl: docBuffer.length <= 2097152 ? `data:${mimeType};base64,${docBuffer.toString('base64')}` : null,
+              },
+            })
+            .eq('id', messageId);
+        } catch {
+          // ignore
+        }
+      }
+
+      const idempotencyKey = `doc:${params.waMessageId || messageId || Date.now()}`;
+
+      await this.dispatchToAiRuntime(
+        {
+          agentId: params.agentId,
+          conversationId,
+          contactPhoneNumber: params.contactPhoneNumber,
+          replyJid: params.rawJid,
+          incomingMessage: caption,
+          incomingMessageType: 'document',
+          documentContext: {
+            fileName,
+            mimeType,
+            fileSizeBytes: docBuffer.length,
+            format: extraction.format,
+            extractedText: extraction.text,
+            summary: extraction.summary,
+            isStandalone: !caption.trim(),
+          },
+          idempotencyKey,
+          quotedMessageId: params.waMessageId,
+        },
+        workspaceId
+      );
+    } catch (docErr: any) {
+      console.error('[Message-Handler] Erreur traitement document:', docErr);
+      await this.dispatchToAiRuntime(
+        {
+          agentId: params.agentId,
+          conversationId,
+          contactPhoneNumber: params.contactPhoneNumber,
+          replyJid: params.rawJid,
+          incomingMessage: caption,
+          incomingMessageType: 'document',
+          documentContext: {
+            fileName,
+            mimeType,
+            fileSizeBytes: fileLength,
+            format: 'unknown',
+            extractedText: '',
+            summary: `Erreur de traitement du fichier (${docErr.message})`,
+            isStandalone: !caption.trim(),
+          },
+          idempotencyKey: `doc:${params.waMessageId || messageId || Date.now()}`,
+        },
+        workspaceId
+      );
+    } finally {
+      if (docBuffer) {
+        docBuffer.fill(0);
+        docBuffer = null;
+      }
+    }
+  }
+
   private async handleIncomingAudioMessage(params: {
     agentId: string;
     msg: proto.IWebMessageInfo;
@@ -480,6 +767,7 @@ export class WhatsAppMessageHandler {
     pushName: string;
     waMessageId: string;
     audioDescriptor: NonNullable<ReturnType<typeof extractAudioDescriptor>>;
+    skipAi?: boolean;
   }): Promise<void> {
     const initialMeta: VoiceMessageMetadata = {
       durationSeconds: params.audioDescriptor.durationSeconds,
@@ -533,6 +821,11 @@ export class WhatsAppMessageHandler {
       preferredLanguage?: 'fr' | 'en' | null;
       messageId: string;
     };
+
+    if (params.skipAi) {
+      console.info(`[Message-Handler] Message audio ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
+      return;
+    }
 
     if (agentStatus !== 'active' && agentStatus !== 'connected') {
       console.info(`[Message-Handler] Agent ${params.agentId} inactif (statut: ${agentStatus}). Audio non traité.`);
@@ -673,6 +966,10 @@ export class WhatsAppMessageHandler {
         processingStatus: speechRes.ok ? 'completed' : 'failed',
         processingMs: speechRes.processingMs || null,
         errorCode: speechRes.errorCode || null,
+        audioDataUrl:
+          audioBuffer.length <= 2097152
+            ? `data:${params.audioDescriptor.mimeType || 'audio/ogg'};base64,${audioBuffer.toString('base64')}`
+            : null,
       };
 
       const persistedContent =
@@ -704,6 +1001,7 @@ export class WhatsAppMessageHandler {
           incomingMessage: speechRes.transcript || '',
           incomingMessageType: 'audio',
           idempotencyKey,
+          quotedMessageId: params.waMessageId,
           voiceContext: {
             messageId,
             waMessageId: params.waMessageId,
@@ -784,119 +1082,314 @@ export class WhatsAppMessageHandler {
 
   /**
    * Traitement sécurisé des messages reçus dans un Groupe WhatsApp (@g.us)
+   * Intègre la modération automatique (anti-lien, anti-spam, toxicité)
+   * et l'intelligence conversationnelle contextuelle en 3 modes (intelligent, invitation, silencieux)
    */
   private async handleIncomingGroupMessage(
     agentId: string,
     groupJid: string,
-    msg: proto.IWebMessageInfo
+    msg: proto.IWebMessageInfo,
+    options?: { skipAi?: boolean }
   ): Promise<void> {
-      const { data: config, error: configErr } = await this.supabase.rpc('worker_get_group_config', {
-        p_agent_id: agentId,
-        p_group_jid: groupJid,
-        p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
-      });
+    const { data: config, error: configErr } = await this.supabase.rpc('worker_get_group_config', {
+      p_agent_id: agentId,
+      p_group_jid: groupJid,
+      p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+    });
 
-      if (configErr) {
-        console.warn(`[WA-Worker] Erreur worker_get_group_config pour groupe ${groupJid}:`, configErr.message);
-      }
-
-      if (!config) {
-        console.info(`[WA-Group] Groupe ${groupJid} non configuré ou inactif pour agent ${agentId}. Message ignoré.`);
-        return;
-      }
-
-    const textContent = this.extractMessageText(msg.message);
-    const mentions = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-    const participantJid = (msg.key?.participant || (msg as any)?.participant || '') as string;
-    const cleanDigits = participantJid.replace(/@.*$/, '').replace(/:\d+$/, '').replace(/\D/g, '');
-    const participantPhone = `+${cleanDigits}`;
-
-    // 2. Vérifier les participants autorisés si une liste blanche est configurée
-    if (config.allowed_participants && config.allowed_participants.length > 0) {
-      const isAllowed = config.allowed_participants.some(
-        (p: string) => p === participantPhone || p === participantJid
-      );
-      if (!isAllowed) return;
+    if (configErr) {
+      console.warn(`[WA-Worker] Erreur worker_get_group_config pour groupe ${groupJid}:`, configErr.message);
     }
 
-    // 3. Détection de la pertinence de réponse
-    let shouldRespond = false;
-    let triggerType = 'wa_group_message_received';
+    if (!config || !config.is_active) {
+      console.info(`[WA-Group] Groupe ${groupJid} non configuré ou inactif pour agent ${agentId}. Message ignoré.`);
+      return;
+    }
 
-    const isMentioned = mentions.length > 0 || textContent.includes('@');
-    const matchedKeyword = (config.keywords || []).find((kw: string) =>
-      textContent.toLowerCase().includes(kw.toLowerCase())
-    );
+    const textContent = this.extractMessageText(msg.message);
 
-    if (config.monitor_mode === 'all_messages') {
-      shouldRespond = true;
-    } else if (config.monitor_mode === 'keywords_only') {
-      if (matchedKeyword) {
-        shouldRespond = true;
-        triggerType = 'wa_group_keyword_matched';
+    if (options?.skipAi) {
+      try {
+        await this.supabase.rpc('worker_ingest_inbound_message', {
+          p_agent_id: agentId,
+          p_contact_phone: groupJid,
+          p_push_name: config.group_name || 'Groupe WhatsApp',
+          p_wa_message_id: msg.key?.id || '',
+          p_content: textContent,
+          p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+        });
+        console.info(`[WA-Worker] Message de groupe ${groupJid} ingéré en base avec skipAi: true.`);
+      } catch (ingestErr) {
+        console.error('[WA-Worker] Erreur ingestion historique message de groupe:', ingestErr);
       }
-    } else if (config.monitor_mode === 'mentions_only') {
-      if (isMentioned) {
-        shouldRespond = true;
-        triggerType = 'wa_group_bot_mentioned';
-      }
-    } else {
-      // Mode par défaut et recommandé : 'smart_needed' (Intervention uniquement quand nécessaire)
-      // A. Mention explicite du bot
-      if (isMentioned) {
-        shouldRespond = true;
-        triggerType = 'wa_group_bot_mentioned';
-      }
-      // B. Mot-clé configuré présent
-      else if (matchedKeyword) {
-        shouldRespond = true;
-        triggerType = 'wa_group_keyword_matched';
-      } else {
-        // C. Détection intelligente de questions ou demandes d'assistance substantielles
-        const cleanText = textContent.trim();
-        const lower = cleanText.toLowerCase();
+      return;
+    }
+    const mentions = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    const participantJid = (msg.key?.participant || (msg as any)?.participant || '') as string;
+    const isFromMe = Boolean(msg.key?.fromMe);
 
-        // Ignorer le bruit casual (emojis, rires, acclamations, acquiescements isolés)
-        const isNoise =
-          cleanText.length < 3 ||
-          /^(?:ok|d['’]?accord|daccord|merci|merci beaucoup|haha|hahaha|mdr|lol|super|cool|top|parfait|bien|yes|oui|non|c['’]est bon|not[ée]|amen)[\s.!?,]*$/i.test(
-            lower
-          );
+    // Ne jamais répondre à ses propres messages (anti-boucle absolue)
+    if (isFromMe) {
+      return;
+    }
 
-        // Salutations courantes (Bonjour, Bonsoir, Salut, Hello, etc.)
-        const isGreeting = /^(?:bonjour|bonsoir|salut|hello|hi|hey|coucou|good morning|good evening|bjr|bsr)(?:[\s,!.?].*)?$/i.test(cleanText);
+    // Résolution robuste du vrai numéro de téléphone du participant (Téléphone réel vs LID WhatsApp interne)
+    let realPhoneDigits = '';
+    const rawDigits = participantJid.replace(/@.*$/, '').replace(/:\d+$/, '').replace(/\D/g, '');
 
-        // Détection si les consignes du groupe demandent explicitement les salutations ou de répondre à tout
-        const groupInstructions = (config.custom_instructions || '').toLowerCase();
-        const instructionsAllowGreetings = /(?:salutation|bonjour|accueil|accueillir|r[ée]pondre [àa] tout|tous les messages)/i.test(groupInstructions);
-        const wantsAllSubstantial = /(?:r[ée]pondre [àa] tout|tous les messages)/i.test(groupInstructions);
+    // 1. Si le participant est un JID téléphonique standard @s.whatsapp.net
+    if (participantJid.endsWith('@s.whatsapp.net')) {
+      realPhoneDigits = rawDigits;
+    }
 
-        if (!isNoise) {
-          if (wantsAllSubstantial) {
-            shouldRespond = true;
-            triggerType = isGreeting ? 'wa_group_greeting_detected' : 'wa_group_message_received';
-          } else {
-            const hasQuestion = cleanText.includes('?') && cleanText.length >= 6;
-            const hasInterrogativePhrase =
-              /(?:est[- ]ce que|comment|pourquoi|o[uù] (?:est|sont|se trouve)|combien|qui peut|qui a|avez[- ]vous|quel|quelle|quels|quelles|savez[- ]vous|pouvez[- ]vous|y a[- ]t[- ]il|c['’]est quoi|qu['’]est[- ]ce)/i.test(
-                lower
-              );
-            const hasHelpRequest =
-              /(?:besoin d['’]aide|aidez[- ]moi|au secours|qui m['’]aide|assistance|urgent|renseignement|information svp|probl[èe]me)/i.test(
-                lower
-              );
-            const hasGreeting = isGreeting && (instructionsAllowGreetings || cleanText.length <= 35);
-
-            if (hasQuestion || hasInterrogativePhrase || hasHelpRequest || hasGreeting) {
-              shouldRespond = true;
-              triggerType = hasGreeting ? 'wa_group_greeting_detected' : 'wa_group_question_detected';
-            }
-          }
+    // 2. Si le participant est un LID (@lid), récupérer le numéro réel résolu via Baileys Signal lidMapping
+    if (!realPhoneDigits) {
+      const pnCandidate = (msg.key as any)?.participantPn || (msg.key as any)?.participantAlt || (msg as any)?.participantPn;
+      if (pnCandidate) {
+        const cleanPn = String(pnCandidate).replace(/@.*$/, '').replace(/:\d+$/, '').replace(/\D/g, '');
+        if (cleanPn.length >= 7 && cleanPn.length <= 15) {
+          realPhoneDigits = cleanPn;
         }
       }
     }
 
-    if (!shouldRespond) return;
+    // 3. Si toujours non résolu, inspecter les métadonnées du groupe WhatsApp
+    let groupMeta: any = null;
+    if (this.groupMetadataFetcher) {
+      try {
+        groupMeta = await this.groupMetadataFetcher(agentId, groupJid);
+      } catch {}
+    }
+
+    if (!realPhoneDigits && groupMeta?.participants) {
+      const foundPart = groupMeta.participants.find(
+        (p: any) => p.lid === participantJid || p.id === participantJid || (p as any).lidJid === participantJid
+      );
+      if (foundPart) {
+        if (foundPart.id && foundPart.id.endsWith('@s.whatsapp.net')) {
+          realPhoneDigits = foundPart.id.replace(/@.*$/, '').replace(/\D/g, '');
+        } else if ((foundPart as any).phoneNumber) {
+          realPhoneDigits = String((foundPart as any).phoneNumber).replace(/\D/g, '');
+        }
+      }
+    }
+
+    // Détermination du numéro de téléphone E.164 et du libellé de mention lisible
+    const participantPhone = realPhoneDigits ? `+${realPhoneDigits}` : participantJid;
+    const pushNameClean = (msg.pushName || '').trim();
+    const mentionLabel = realPhoneDigits ? `@${realPhoneDigits}` : (pushNameClean ? `@${pushNameClean}` : 'ce membre');
+
+    // Mentions natives Baileys pour notification en groupe
+    const targetMentionJids: string[] = [];
+    if (participantJid) targetMentionJids.push(participantJid);
+    if (realPhoneDigits) targetMentionJids.push(`${realPhoneDigits}@s.whatsapp.net`);
+
+    // 1. MODÉRATION ET PROTECTION AUTOMATIQUE (SECTION 6)
+    const isModerationActive = config.feature_moderation !== false || config.feature_anti_link === true;
+    if (isModerationActive) {
+      // A. Protection contre les liens non autorisés
+      const hasLink = /(?:https?:\/\/|www\.)[^\s]+|wa\.me\/[^\s]+|[a-zA-Z0-9-]+\.(?:com|org|net|io|me|fr|cm|app|ai|tech|store|xyz|link|online)\b[^\s]*/i.test(textContent);
+      if (hasLink && (config.feature_anti_link || config.moderation_rules?.block_unauthorized_links)) {
+        let isGroupAdmin = false;
+        try {
+          if (groupMeta?.participants) {
+            const p = groupMeta.participants.find(
+              (part: any) =>
+                part.id === participantJid ||
+                part.lid === participantJid ||
+                (realPhoneDigits && part.id?.includes(realPhoneDigits))
+            );
+            if (p && (p.admin === 'admin' || p.admin === 'superadmin')) {
+              isGroupAdmin = true;
+            }
+          }
+        } catch {
+          // Erreur lecture metadata
+        }
+
+        const allowedSenders: string[] = config.allowed_link_senders || [];
+        const isWhitelisted = allowedSenders.some(
+          (s) =>
+            s === participantPhone ||
+            (realPhoneDigits && s === realPhoneDigits) ||
+            (realPhoneDigits && s === `+${realPhoneDigits}`) ||
+            s === participantJid
+        );
+
+        if (!isGroupAdmin && !isWhitelisted) {
+          console.warn(`[WA-Moderation] Lien non autorisé de ${participantPhone} (${mentionLabel}) dans groupe ${groupJid}`);
+
+          if (this.messageDeleter && msg.key) {
+            await this.messageDeleter(agentId, groupJid, msg.key).catch(() => {});
+          }
+
+          if (this.messageSender) {
+            await this.messageSender(
+              agentId,
+              groupJid,
+              `[Rappel sécurité] ${mentionLabel}, le partage de liens non autorisés est strictement interdit dans ce groupe.`,
+              {
+                quotedMessageId: msg.key?.id || undefined,
+                participant: participantJid,
+                mentions: targetMentionJids,
+              }
+            ).catch(() => {});
+          }
+
+          let warningCount = 1;
+          try {
+            const { data: infRes } = await this.supabase.rpc('worker_record_group_infraction', {
+              p_agent_id: agentId,
+              p_group_jid: groupJid,
+              p_participant_phone: participantPhone,
+              p_violation_type: 'unauthorized_link',
+              p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+            });
+            if (infRes?.warning_count) warningCount = infRes.warning_count;
+          } catch (infErr) {
+            console.error('[WA-Moderation] Erreur enregistrement infraction:', infErr);
+          }
+
+          try {
+            await this.supabase.rpc('worker_log_moderation_action', {
+              p_agent_id: agentId,
+              p_group_jid: groupJid,
+              p_participant_jid: participantJid,
+              p_participant_phone: participantPhone,
+              p_violation_type: 'unauthorized_link',
+              p_content_snippet: textContent.slice(0, 150),
+              p_action_taken: 'deleted',
+              p_warning_number: warningCount,
+              p_details: { linkDetected: true },
+              p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+            });
+          } catch {}
+
+          const maxWarnings = config.moderation_rules?.max_warnings || 3;
+          if (config.moderation_rules?.auto_kick && warningCount >= maxWarnings && this.groupParticipantManager) {
+            await this.groupParticipantManager(agentId, groupJid, [participantJid], 'remove').catch(() => {});
+          }
+
+          return;
+        }
+      }
+
+      // B. Protection contre le marketing non autorisé
+      const hasSpam = /(?:promo(?:tion)?\s+exceptionnelle|rejoignez\s+(?:mon|notre)\s+canal|gagnez\s+de\s+l['’]argent|investissement\s+rentable|crypto\s+(?:signal|pump)|opportunit[ée]\s+unique|d[ée]marrage\s+imm[ée]diat\s+revenus)/i.test(textContent);
+      if (hasSpam && config.moderation_rules?.block_commercial_ads) {
+        if (this.messageDeleter && msg.key) {
+          await this.messageDeleter(agentId, groupJid, msg.key).catch(() => {});
+        }
+        if (this.messageSender) {
+          await this.messageSender(
+            agentId,
+            groupJid,
+            `[Rappel modération] ${mentionLabel}, les promotions commerciales et démarchages non autorisés sont interdits dans ce groupe.`,
+            {
+              quotedMessageId: msg.key?.id || undefined,
+              participant: participantJid,
+              mentions: targetMentionJids,
+            }
+          ).catch(() => {});
+        }
+        try {
+          await this.supabase.rpc('worker_record_group_infraction', {
+            p_agent_id: agentId,
+            p_group_jid: groupJid,
+            p_participant_phone: participantPhone,
+            p_violation_type: 'commercial_spam',
+            p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+          });
+        } catch {}
+        return;
+      }
+    }
+
+    // 2. PARTICIPANTS AUTORISÉS (si liste blanche configurée)
+    if (config.allowed_participants && config.allowed_participants.length > 0) {
+      const isAllowed = config.allowed_participants.some(
+        (p: string) =>
+          p === participantPhone ||
+          (realPhoneDigits && p === realPhoneDigits) ||
+          (realPhoneDigits && p === `+${realPhoneDigits}`) ||
+          p === participantJid
+      );
+      if (!isAllowed) return;
+    }
+
+    // 3. INTELLIGENCE CONVERSATIONNELLE DES GROUPES (SECTION 4)
+    if (config.feature_conversational_intelligence === false) {
+      return;
+    }
+
+    // Mode 3 : Silencieux
+    if (config.monitor_mode === 'silent') {
+      return;
+    }
+
+    const unwrappedMsg = unwrapProtoMessage(msg.message);
+    const quotedParticipant = (unwrappedMsg as any)?.extendedTextMessage?.contextInfo?.participant;
+    const isBotQuoted = quotedParticipant ? quotedParticipant.includes(agentId) : false;
+    const isMentioned = mentions.length > 0 || textContent.includes('@') || isBotQuoted;
+    const matchedKeyword = (config.keywords || []).find((kw: string) =>
+      textContent.toLowerCase().includes(kw.toLowerCase())
+    );
+
+    // Mode 2 : Sur invitation
+    if (config.monitor_mode === 'invitation' || config.monitor_mode === 'mentions_only') {
+      if (!isMentioned) {
+        return;
+      }
+    }
+
+    // Mode 1 : Intelligent (mode par défaut)
+    if (config.monitor_mode === 'intelligent' || config.monitor_mode === 'smart_needed' || !config.monitor_mode) {
+      if (!isMentioned && !matchedKeyword) {
+        const lastSpontaneous = this.lastGroupSpontaneousReplyTime.get(groupJid) || 0;
+        if (Date.now() - lastSpontaneous < 25000) {
+          return;
+        }
+
+        const cleanText = textContent.trim();
+        const lower = cleanText.toLowerCase();
+
+        const isNoise =
+          cleanText.length < 4 ||
+          /^(?:ok|d['’]?accord|merci|merci beaucoup|haha|hahaha|mdr|lol|super|cool|top|parfait|bien|yes|oui|non|c['’]est bon)[\s.!?,]*$/i.test(lower);
+
+        if (isNoise) return;
+
+        // Ne jamais répondre spontanément aux simples salutations générales lancées dans le groupe
+        const isCasualGreeting =
+          /^(?:bonjour|bonsoir|salut|hello|hi|hey|coucou|yo|bjr|bsr)(?:\s+(?:tout le monde|à tous|a tous|le groupe|les amis|l['’]équipe|la famille))?[\s.!?,]*$/i.test(lower);
+
+        if (isCasualGreeting) return;
+
+        const isDirectPrivateDialogue =
+          /@\d{6,}/.test(cleanText) ||
+          /^[A-Z][a-z]+,\s+(?:tu|te|toi|vous|ta|ton)/i.test(cleanText);
+
+        if (isDirectPrivateDialogue) {
+          return;
+        }
+
+        const hasQuestion = cleanText.includes('?') && cleanText.length >= 6;
+        const hasInterrogativePhrase =
+          /(?:est[- ]ce que|comment|pourquoi|o[uù] (?:est|sont|se trouve)|combien|qui peut|qui a|avez[- ]vous|quel|quelle|quels|quelles|savez[- ]vous|pouvez[- ]vous|y a[- ]t[- ]il|c['’]est quoi|qu['’]est[- ]ce)/i.test(
+            lower
+          );
+        const hasHelpRequest =
+          /(?:besoin d['’]aide|aidez[- ]moi|au secours|qui m['’]aide|assistance|renseignement|information svp|probl[èe]me)/i.test(
+            lower
+          );
+
+        if (!hasQuestion && !hasInterrogativePhrase && !hasHelpRequest) {
+          return;
+        }
+
+        this.lastGroupSpontaneousReplyTime.set(groupJid, Date.now());
+      }
+    }
 
     // Réponse de l'IA conversationnelle dans le groupe
     try {
@@ -919,19 +1412,25 @@ export class WhatsAppMessageHandler {
         return;
       }
 
-      const senderName = msg.pushName ? `${msg.pushName} (${participantPhone})` : participantPhone;
+      const senderName = pushNameClean
+        ? (realPhoneDigits ? `${pushNameClean} (+${realPhoneDigits})` : pushNameClean)
+        : (realPhoneDigits ? `+${realPhoneDigits}` : 'Membre du groupe');
       const customRules = config.custom_instructions ? `\n[Consignes spécifiques du groupe] : ${config.custom_instructions}` : '';
-      const formattedMessage = `[Message dans le groupe WhatsApp "${config.group_name}" de la part de ${senderName}]\n${textContent}${customRules}\n(Consigne: Réponds de manière utile, concise et respectueuse à cette intervention dans le groupe).`;
+      const formattedMessage = `[Message dans le groupe WhatsApp "${config.group_name}" de la part de ${senderName}]\n${textContent}${customRules}\n(Consigne: Tu réponds dans le groupe WhatsApp en citant nativement le message ci-dessus. WhatsApp affiche déjà la citation et l'identité du membre, donc tu ne dois JAMAIS répéter son message et tu ne dois JAMAIS commencer ta réponse par son numéro de téléphone ou un @tag (ex: ne commence jamais par @237... ou un faux numéro). Réponds UNIQUEMENT si le message concerne directement la base de connaissances ou les produits/services de l'entreprise. Si hors-sujet ou conversation générale entre membres, réponds strictement [NO_REPLY]. Si tu réponds, formule une réponse concise, directe et polie en 1 à 3 phrases).`;
 
       await this.dispatchToAiRuntime(
         {
           agentId,
           conversationId: ingestRes.conversationId,
-          contactPhoneNumber: participantPhone,
+          contactPhoneNumber: realPhoneDigits ? `+${realPhoneDigits}` : participantPhone,
           replyJid: groupJid,
           incomingMessage: formattedMessage,
           incomingMessageType: 'text',
           idempotencyKey: `grp:${msg.key?.id || Date.now()}`,
+          quotedMessageId: msg.key?.id || undefined,
+          participantJid: participantJid || (realPhoneDigits ? `${realPhoneDigits}@s.whatsapp.net` : undefined),
+          mentions: targetMentionJids,
+          isGroup: true,
         },
         config.workspace_id
       );

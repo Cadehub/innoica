@@ -21,12 +21,17 @@ async function main() {
       speechWorkerEndpoint: process.env.SPEECH_WORKER_URL || 'http://localhost:4004',
       mediaDownloader: (agentId, msg) => sessionManager.downloadIncomingMediaBuffer(agentId, msg),
       presenceSender: (agentId, toJid, presence) => sessionManager.sendPresence(agentId, toJid, presence),
+      messageSender: (agentId, toPhone, text, options) => sessionManager.sendMessage(agentId, toPhone, text, options),
+      messageDeleter: (agentId, toJid, key) => sessionManager.deleteMessage(agentId, toJid, key),
+      groupParticipantManager: (agentId, groupJid, participants, action) =>
+        sessionManager.manageGroupParticipants(agentId, groupJid, participants, action),
+      groupMetadataFetcher: (agentId, groupJid) => sessionManager.getGroupMetadata(agentId, groupJid),
     }
   );
 
   // Relier le gestionnaire de messages au manager de session
-  sessionManager.setIncomingMessageHandler(async (agentId, msg) => {
-    await messageHandler.handleIncomingMessage(agentId, msg);
+  sessionManager.setIncomingMessageHandler(async (agentId, msg, options) => {
+    await messageHandler.handleIncomingMessage(agentId, msg, options);
   });
 
   const server = createWorkerServer(sessionManager);

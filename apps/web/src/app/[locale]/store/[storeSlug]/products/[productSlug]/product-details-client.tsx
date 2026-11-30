@@ -131,7 +131,11 @@ export function ProductDetailsClient({
   };
 
   // Direct WhatsApp pre-filled order URL
-  const cleanPhone = (merchantWhatsAppPhone || '').replace(/\D/g, '');
+  const rawDigits = (merchantWhatsAppPhone || '').replace(/\D/g, '');
+  const cleanPhone =
+    rawDigits.length === 9 && (rawDigits.startsWith('6') || rawDigits.startsWith('2'))
+      ? `237${rawDigits}`
+      : rawDigits;
   const variantText = selectedVariant ? ` (Variante: ${selectedVariant.title})` : '';
   const waMessage = `Bonjour ${storeName}, je souhaite commander : ${product.title}${variantText} à ${formatPriceXaf(
     currentPrice
@@ -139,6 +143,11 @@ export function ProductDetailsClient({
   const waUrl = cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waMessage)}`
     : `https://wa.me/?text=${encodeURIComponent(waMessage)}`;
+
+  const handleDirectWhatsAppOrder = (e: React.MouseEvent) => {
+    e.preventDefault();
+    window.open(waUrl, '_blank');
+  };
 
   return (
     <div className="max-w-7xl 2xl:max-w-(--breakpoint-2xl) mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12 py-6 md:py-8 antialiased pb-20 lg:pb-8">
@@ -196,7 +205,7 @@ export function ProductDetailsClient({
                   key={idx}
                   type="button"
                   onClick={() => setActiveImageIndex(idx)}
-                  className={`relative h-18 w-18 rounded-2xl border-2 overflow-hidden bg-white shrink-0 p-1 cursor-pointer transition-all ${
+                  className={`relative h-16 w-16 min-w-[64px] min-h-[64px] max-w-[64px] max-h-[64px] aspect-square rounded-2xl border-2 overflow-hidden bg-white shrink-0 p-1 cursor-pointer transition-all ${
                     activeImageIndex === idx
                       ? 'border-zinc-900 shadow-xs scale-102'
                       : 'border-zinc-200 hover:border-zinc-300 opacity-70'
@@ -342,15 +351,14 @@ export function ProductDetailsClient({
             </div>
 
             {/* Direct WhatsApp Ordering Button (Oraimo benchmark) */}
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={handleDirectWhatsAppOrder}
               className="w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#25D366] text-white flex items-center justify-center gap-2 shadow-sm hover:brightness-105 active:scale-98 transition-all cursor-pointer"
             >
               <MessageCircle className="h-4 w-4" />
               <span>Commander directement via WhatsApp</span>
-            </a>
+            </button>
 
             {/* Buy now direct */}
             {!isOutOfStock && (

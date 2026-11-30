@@ -37,12 +37,17 @@ export interface ActiveSession {
 export class WhatsAppSessionManager {
   private sessions = new Map<string, ActiveSession>();
   private sentMessageIds = new Set<string>();
+  private processedIncomingMessageIds = new Set<string>();
   private messageStore = new Map<string, proto.IMessage>();
   private chatQueues = new Map<string, Promise<void>>();
   private baseSessionDir: string;
   private logger: pino.Logger;
   private supabase = createWorkerSupabaseClient();
-  private onIncomingMessageCallback?: (agentId: string, msg: proto.IWebMessageInfo) => Promise<void>;
+  private onIncomingMessageCallback?: (
+    agentId: string,
+    msg: proto.IWebMessageInfo,
+    options?: { skipAi?: boolean }
+  ) => Promise<void>;
 
   constructor(sessionDir = './sessions') {
     this.baseSessionDir = path.resolve(sessionDir);
@@ -55,7 +60,9 @@ export class WhatsAppSessionManager {
     });
   }
 
-  public setIncomingMessageHandler(handler: (agentId: string, msg: proto.IWebMessageInfo) => Promise<void>) {
+  public setIncomingMessageHandler(
+    handler: (agentId: string, msg: proto.IWebMessageInfo, options?: { skipAi?: boolean }) => Promise<void>
+  ) {
     this.onIncomingMessageCallback = handler;
   }
 
@@ -258,7 +265,7 @@ export class WhatsAppSessionManager {
                       if (f.startsWith(`session-${targetBase}`) || f.startsWith(`session-${rawTargetJid}`)) {
                         fs.unlink(path.join(sessionDir, f)).catch(() => {});
                         selfLogger.warn(
-                          `[WA-Worker] 🛡️ Auto-guérison Signal : suppression de la session corrompue ${f} pour débloquer la communication avec ${rawTargetJid}`
+                          `[WA-Worker] [Auto-guérison Signal] suppression de la session corrompue ${f} pour débloquer la communication avec ${rawTargetJid}`
                         );
                       }
                     }
@@ -461,12 +468,39 @@ export class WhatsAppSessionManager {
         let altJid = (msg.key as any)?.remoteJidAlt || '';
         const msgId = msg.key?.id || '';
 
+        // Dédoublonnage mémoire immédiat contre les rafales d'événements Baileys
+        if (msgId) {
+          if (this.processedIncomingMessageIds.has(msgId)) {
+            this.logger.info(`[WA-Worker] Message déjà traité (dédoublonné): msgId=${msgId} agent=${agentId}`);
+            continue;
+          }
+          if (this.processedIncomingMessageIds.size >= 5000) {
+            const oldest = this.processedIncomingMessageIds.values().next().value;
+            if (oldest) this.processedIncomingMessageIds.delete(oldest);
+          }
+          this.processedIncomingMessageIds.add(msgId);
+        }
+
         if (!altJid && jid.endsWith('@lid')) {
           try {
             const pn = await (sock as any)?.signalRepository?.lidMapping?.getPNForLID?.(jid);
             if (pn) {
               altJid = String(pn);
               (msg.key as any).remoteJidAlt = altJid;
+            }
+          } catch {
+            // Ignorer si mapping PN indisponible
+          }
+        }
+
+        const participant = (msg.key?.participant || (msg as any)?.participant || '') as string;
+        let participantPn = (msg.key as any)?.participantPn || (msg.key as any)?.participantAlt || '';
+        if (!participantPn && participant && participant.endsWith('@lid')) {
+          try {
+            const pn = await (sock as any)?.signalRepository?.lidMapping?.getPNForLID?.(participant);
+            if (pn) {
+              participantPn = String(pn);
+              (msg.key as any).participantPn = participantPn;
             }
           } catch {
             // Ignorer si mapping PN indisponible
@@ -489,7 +523,10 @@ export class WhatsAppSessionManager {
         if (rawTs > 1000000000000) {
           rawTs = Math.floor(rawTs / 1000);
         }
-        const isRecentMsg = rawTs === 0 || (Date.now() / 1000 - rawTs) <= 3600;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const messageAgeSec = rawTs > 0 ? nowSec - rawTs : 0;
+        const isStaleMessage = rawTs > 0 && messageAgeSec > 300; // Ancien de plus de 5 minutes
+        const isRecentMsg = rawTs === 0 || messageAgeSec <= 3600;
 
         const isGroupMsg = jid.endsWith('@g.us');
         const allowSelfTest = Boolean(
@@ -511,9 +548,15 @@ export class WhatsAppSessionManager {
 
         if (this.onIncomingMessageCallback) {
           const handler = this.onIncomingMessageCallback;
+          const skipAi = isStaleMessage;
+          if (isStaleMessage) {
+            this.logger.info(
+              `[WA-Worker] Message ancien détecté (> 300s, age=${messageAgeSec}s, id=${msgId}) pour agent ${agentId} - Ingestion DB uniquement, génération IA désactivée`
+            );
+          }
           this.enqueueChatTask(`${agentId}:${jidBase || jid}`, async () => {
             try {
-              await handler(agentId, msg);
+              await handler(agentId, msg, { skipAi });
             } catch (err) {
               this.logger.error({ err }, `[WA-Worker] Erreur traitement message entrant agent ${agentId}`);
             }
@@ -522,7 +565,8 @@ export class WhatsAppSessionManager {
       }
     });
 
-    // Traitement des messages d'historique récents reçus lors d'une reconnexion (messaging-history.set)
+    // Traitement des messages d'historique reçus lors d'une reconnexion (messaging-history.set)
+    // Synchronisation en base de données UNIQUEMENT : aucune génération IA n'est déclenchée pour l'historique
     sock.ev.on('messaging-history.set', async ({ messages }: { messages?: proto.IWebMessageInfo[] }) => {
       if (this.sessions.get(agentId)?.sock !== sock) return;
       if (!messages || messages.length === 0) return;
@@ -539,22 +583,30 @@ export class WhatsAppSessionManager {
 
       if (recentInboundMessages.length > 0) {
         this.logger.info(
-          `[WA-Worker] Traitement de ${recentInboundMessages.length} message(s) offline récent(s) reçu(s) via messaging-history.set pour agent ${agentId}`
+          `[WA-Worker] Synchronisation historique de ${recentInboundMessages.length} message(s) offline pour agent ${agentId} (skipAi: true)`
         );
         for (const msg of recentInboundMessages) {
           const jid = msg.key?.remoteJid || '';
           const msgId = msg.key?.id || '';
           if (this.shouldIgnoreRemoteJid(jid)) continue;
           if (msgId && this.sentMessageIds.has(msgId)) continue;
+          if (msgId) {
+            if (this.processedIncomingMessageIds.has(msgId)) continue;
+            if (this.processedIncomingMessageIds.size >= 5000) {
+              const oldest = this.processedIncomingMessageIds.values().next().value;
+              if (oldest) this.processedIncomingMessageIds.delete(oldest);
+            }
+            this.processedIncomingMessageIds.add(msgId);
+          }
           this.rememberMessage(msgId, msg.message);
           if (this.onIncomingMessageCallback) {
             const handler = this.onIncomingMessageCallback;
             const jidBase = jid.split('@')[0].split(':')[0];
             this.enqueueChatTask(`${agentId}:${jidBase || jid}`, async () => {
               try {
-                await handler(agentId, msg);
+                await handler(agentId, msg, { skipAi: true });
               } catch (err) {
-                this.logger.error({ err }, `[WA-Worker] Erreur traitement message offline agent ${agentId}`);
+                this.logger.error({ err }, `[WA-Worker] Erreur synchronisation message historique agent ${agentId}`);
               }
             });
           }
@@ -603,48 +655,13 @@ export class WhatsAppSessionManager {
   }
 
   /**
-   * Envoi d'un message texte sur WhatsApp via Baileys
+   * Envoi d'un message texte sur WhatsApp via Baileys (avec support de réponse citée et mentions de membres)
    */
-  public async sendMessage(agentId: string, toPhone: string, text: string): Promise<{ messageId: string }> {
-    const session = this.sessions.get(agentId);
-    if (!session || session.status !== 'connected') {
-      throw new Error(`Agent ${agentId} n'est pas connecté à WhatsApp`);
-    }
-
-    const jid = toPhone.includes('@')
-      ? toPhone
-      : `${normalizePhoneNumberForBaileys(toPhone)}@s.whatsapp.net`;
-
-    const preMessageId = `3EB0${crypto.randomBytes(9).toString('hex').toUpperCase()}`;
-    if (this.sentMessageIds.size > 2000) {
-      this.sentMessageIds.clear();
-    }
-    this.sentMessageIds.add(preMessageId);
-
-    const sent = await session.sock.sendMessage(jid, { text }, { messageId: preMessageId } as any);
-    const finalId = sent?.key?.id || preMessageId;
-    this.sentMessageIds.add(finalId);
-    this.rememberMessage(finalId, sent?.message || { conversation: text });
-    session.lastActivityAt = Date.now();
-
-    this.logger.info(`[WA-Worker] Message envoyé à ${toPhone} par agent ${agentId} (ID: ${finalId})`);
-    return { messageId: finalId };
-  }
-
-  /**
-   * Envoi d'un message multimédia (image, document, audio) sur WhatsApp via Baileys
-   */
-  public async sendMediaMessage(
+  public async sendMessage(
     agentId: string,
     toPhone: string,
-    media: {
-      type: 'image' | 'document' | 'audio';
-      url?: string;
-      buffer?: Buffer;
-      caption?: string;
-      fileName?: string;
-      mimetype?: string;
-    }
+    text: string,
+    options?: { quotedMessageId?: string; participant?: string; mentions?: string[] }
   ): Promise<{ messageId: string }> {
     const session = this.sessions.get(agentId);
     if (!session || session.status !== 'connected') {
@@ -661,7 +678,120 @@ export class WhatsAppSessionManager {
     }
     this.sentMessageIds.add(preMessageId);
 
-    const mediaSource = media.buffer || (media.url ? { url: media.url } : undefined);
+    const sendOptions: any = { messageId: preMessageId };
+    if (options?.quotedMessageId) {
+      const stored = this.messageStore.get(options.quotedMessageId);
+      const quotedKey: any = {
+        remoteJid: jid,
+        id: options.quotedMessageId,
+        fromMe: false,
+      };
+      if (options.participant) {
+        quotedKey.participant = options.participant.includes('@')
+          ? options.participant
+          : `${options.participant.replace(/\D/g, '')}@s.whatsapp.net`;
+      }
+      sendOptions.quoted = {
+        key: quotedKey,
+        message: stored || { conversation: '...' },
+      };
+    }
+
+    const mentionsSet = new Set<string>();
+    if (options?.mentions && Array.isArray(options.mentions)) {
+      for (const m of options.mentions) {
+        if (m) {
+          const cleanM = m.includes('@') ? m : `${m.replace(/\D/g, '')}@s.whatsapp.net`;
+          mentionsSet.add(cleanM);
+        }
+      }
+    }
+
+    const messageContent: any = { text };
+    if (mentionsSet.size > 0) {
+      messageContent.mentions = Array.from(mentionsSet);
+    }
+
+    const sent = await session.sock.sendMessage(jid, messageContent, sendOptions);
+    const finalId = sent?.key?.id || preMessageId;
+    this.sentMessageIds.add(finalId);
+    this.rememberMessage(finalId, sent?.message || messageContent);
+    session.lastActivityAt = Date.now();
+
+    this.logger.info(`[WA-Worker] Message envoyé à ${toPhone} par agent ${agentId} (ID: ${finalId}${mentionsSet.size > 0 ? `, mentions=${mentionsSet.size}` : ''})`);
+    return { messageId: finalId };
+  }
+
+  /**
+   * Suppression d'un message sur WhatsApp (pour modération ou annulation)
+   */
+  public async deleteMessage(
+    agentId: string,
+    toJid: string,
+    messageKey: proto.IMessageKey
+  ): Promise<boolean> {
+    const session = this.sessions.get(agentId);
+    if (!session || session.status !== 'connected') {
+      throw new Error(`Agent ${agentId} n'est pas connecté à WhatsApp`);
+    }
+
+    try {
+      await session.sock.sendMessage(toJid, { delete: messageKey });
+      this.logger.info(`[WA-Worker] Message supprimé avec succès dans ${toJid} (ID: ${messageKey.id})`);
+      return true;
+    } catch (err: any) {
+      this.logger.error({ err }, `[WA-Worker] Échec suppression message ${messageKey.id} dans ${toJid}`);
+      return false;
+    }
+  }
+
+  /**
+   * Envoi d'un message multimédia (image, document, audio) sur WhatsApp via Baileys
+   */
+  public async sendMediaMessage(
+    agentId: string,
+    toPhone: string,
+    media: {
+      type: 'image' | 'document' | 'audio';
+      url?: string;
+      buffer?: Buffer;
+      caption?: string;
+      fileName?: string;
+      mimetype?: string;
+    },
+    options?: { quotedMessageId?: string; participant?: string; mentions?: string[] }
+  ): Promise<{ messageId: string }> {
+    const session = this.sessions.get(agentId);
+    if (!session || session.status !== 'connected') {
+      throw new Error(`Agent ${agentId} n'est pas connecté à WhatsApp`);
+    }
+
+    const jid = toPhone.includes('@')
+      ? toPhone
+      : `${normalizePhoneNumberForBaileys(toPhone)}@s.whatsapp.net`;
+
+    const preMessageId = `3EB0${crypto.randomBytes(9).toString('hex').toUpperCase()}`;
+    if (this.sentMessageIds.size > 2000) {
+      this.sentMessageIds.clear();
+    }
+    this.sentMessageIds.add(preMessageId);
+
+    let buffer = media.buffer;
+    let urlSource = media.url;
+    let effectiveMime = media.mimetype;
+
+    if (!buffer && urlSource && urlSource.startsWith('data:')) {
+      const parts = urlSource.split(';base64,');
+      if (parts.length === 2) {
+        buffer = Buffer.from(parts[1], 'base64');
+        const mimeMatch = parts[0].match(/data:(.+)/);
+        if (mimeMatch && !effectiveMime) {
+          effectiveMime = mimeMatch[1];
+        }
+      }
+    }
+
+    const mediaSource = buffer || (urlSource ? { url: urlSource } : undefined);
     if (!mediaSource) {
       throw new Error('Buffer ou URL requis pour sendMediaMessage');
     }
@@ -671,24 +801,56 @@ export class WhatsAppSessionManager {
       messageContent = {
         image: mediaSource,
         caption: media.caption || '',
-        mimetype: media.mimetype || 'image/jpeg',
+        mimetype: effectiveMime || 'image/jpeg',
       };
     } else if (media.type === 'document') {
       messageContent = {
         document: mediaSource,
         fileName: media.fileName || 'document.pdf',
-        mimetype: media.mimetype || 'application/pdf',
+        mimetype: effectiveMime || 'application/pdf',
         caption: media.caption || '',
       };
     } else if (media.type === 'audio') {
       messageContent = {
         audio: mediaSource,
-        mimetype: media.mimetype || 'audio/ogg; codecs=opus',
+        mimetype: effectiveMime || 'audio/ogg; codecs=opus',
         ptt: true,
       };
     }
 
-    const sent = await session.sock.sendMessage(jid, messageContent, { messageId: preMessageId } as any);
+    const sendOptions: any = { messageId: preMessageId };
+    if (options?.quotedMessageId) {
+      const stored = this.messageStore.get(options.quotedMessageId);
+      const quotedKey: any = {
+        remoteJid: jid,
+        id: options.quotedMessageId,
+        fromMe: false,
+      };
+      if (options.participant) {
+        quotedKey.participant = options.participant.includes('@')
+          ? options.participant
+          : `${options.participant.replace(/\D/g, '')}@s.whatsapp.net`;
+      }
+      sendOptions.quoted = {
+        key: quotedKey,
+        message: stored || { conversation: '...' },
+      };
+    }
+
+    const mentionsSet = new Set<string>();
+    if (options?.mentions && Array.isArray(options.mentions)) {
+      for (const m of options.mentions) {
+        if (m) {
+          const cleanM = m.includes('@') ? m : `${m.replace(/\D/g, '')}@s.whatsapp.net`;
+          mentionsSet.add(cleanM);
+        }
+      }
+    }
+    if (mentionsSet.size > 0) {
+      messageContent.mentions = Array.from(mentionsSet);
+    }
+
+    const sent = await session.sock.sendMessage(jid, messageContent, sendOptions);
     const finalId = sent?.key?.id || preMessageId;
     this.sentMessageIds.add(finalId);
     this.rememberMessage(finalId, sent?.message || messageContent);
@@ -896,6 +1058,16 @@ export class WhatsAppSessionManager {
     } catch (err) {
       this.logger.error({ err }, '[WA-Worker] Erreur lors de la restauration des sessions');
     }
+  }
+
+  public getAllActiveSessions(): Array<{ agentId: string; phoneNumber: string; status: string }> {
+    const list: Array<{ agentId: string; phoneNumber: string; status: string }> = [];
+    for (const [agentId, session] of this.sessions.entries()) {
+      if (session.status === 'connected') {
+        list.push({ agentId, phoneNumber: session.phoneNumber, status: session.status });
+      }
+    }
+    return list;
   }
 
   public getSessionStatus(agentId: string): {

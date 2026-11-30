@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { ProductDetailsClient } from './product-details-client';
 import { extractMerchantPhone } from '@/lib/sanitize-builder';
+import { getActiveBotPhoneNumber } from '@/lib/bot-phone';
 
 interface ProductPageProps {
   params: Promise<{ locale: string; storeSlug: string; productSlug: string }>;
@@ -139,12 +140,28 @@ export default async function ProductPage({ params }: ProductPageProps) {
     })),
   };
 
+  const layout = (store.builder_layout as Record<string, unknown>) || {};
+
+  // RÈGLE STRICTE : Les clients sur la vitrine doivent échanger avec le BOT IA
+  const botPhone = await getActiveBotPhoneNumber();
+  let resolvedPhone =
+    botPhone ||
+    store.whatsapp_phone ||
+    (layout.whatsapp_phone as string) ||
+    store.notification_phone ||
+    extractMerchantPhone(store.builder_layout, store.description);
+
+  if (resolvedPhone) {
+    const d = resolvedPhone.replace(/\D/g, '');
+    resolvedPhone = d.length === 9 && (d.startsWith('6') || d.startsWith('2')) ? `237${d}` : d;
+  }
+
   return (
     <ProductDetailsClient
       product={productData}
       storeSlug={storeSlug}
       storeName={store.store_name}
-      merchantWhatsAppPhone={extractMerchantPhone(store.builder_layout, store.description)}
+      merchantWhatsAppPhone={resolvedPhone}
       themeColor={store.theme_color || '#25D366'}
     />
   );

@@ -5,8 +5,10 @@ import { HeroSection } from '@/components/storefront/hero-section';
 import { FeaturesBannerSection } from '@/components/storefront/features-banner-section';
 import { CatalogGridSection } from '@/components/storefront/catalog-grid-section';
 import { AboutSection } from '@/components/storefront/about-section';
+import { CarouselSection } from '@/components/storefront/carousel-section';
 import { ProductCard } from '@/components/store/product-card';
 import { Zap, Sparkles } from 'lucide-react';
+import { getActiveBotPhoneNumber } from '@/lib/bot-phone';
 
 interface StoreHomePageProps {
   params: Promise<{ locale: string; storeSlug: string }>;
@@ -79,8 +81,24 @@ export default async function StoreHomePage({ params }: StoreHomePageProps) {
     (p) => p.compare_at_price_xaf && p.compare_at_price_xaf > p.base_price_xaf
   );
 
-  const builderLayout = store.builder_layout || {};
-  const sections: any[] = Array.isArray(builderLayout.sections) ? builderLayout.sections : [];
+  const builderLayout = (store.builder_layout as Record<string, unknown>) || {};
+
+  // RÈGLE STRICTE : Les clients sur la vitrine doivent échanger avec le BOT IA
+  const botPhone = await getActiveBotPhoneNumber();
+  let resolvedOrderPhone =
+    botPhone ||
+    store.whatsapp_phone ||
+    (builderLayout.whatsapp_phone as string) ||
+    store.notification_phone ||
+    null;
+
+  if (resolvedOrderPhone) {
+    const d = resolvedOrderPhone.replace(/\D/g, '');
+    resolvedOrderPhone = d.length === 9 && (d.startsWith('6') || d.startsWith('2')) ? `237${d}` : d;
+  }
+
+  const orderMode = store.order_mode || (builderLayout.order_mode as string) || 'whatsapp_direct';
+  const sections: any[] = Array.isArray(builderLayout.sections) ? (builderLayout.sections as any[]) : [];
   const sortedSections = [...sections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
   // If merchant has defined custom sections in the builder, render them dynamically
@@ -119,11 +137,21 @@ export default async function StoreHomePage({ params }: StoreHomePageProps) {
                   categories={categories || []}
                   storeSlug={storeSlug}
                   themeColor={themeColor}
+                  whatsappPhone={resolvedOrderPhone}
+                  orderMode={orderMode}
                 />
               );
             case 'about':
               return (
                 <AboutSection
+                  key={sec.id}
+                  settings={sec.settings}
+                  themeColor={themeColor}
+                />
+              );
+            case 'carousel':
+              return (
+                <CarouselSection
                   key={sec.id}
                   settings={sec.settings}
                   themeColor={themeColor}
@@ -178,6 +206,8 @@ export default async function StoreHomePage({ params }: StoreHomePageProps) {
                       product={product}
                       storeSlug={storeSlug}
                       themeColor={themeColor}
+                      whatsappPhone={resolvedOrderPhone}
+                      orderMode={orderMode}
                     />
                   ))}
                 </div>
@@ -190,6 +220,8 @@ export default async function StoreHomePage({ params }: StoreHomePageProps) {
             categories={categories || []}
             storeSlug={storeSlug}
             themeColor={themeColor}
+            whatsappPhone={resolvedOrderPhone}
+            orderMode={orderMode}
           />
 
           <AboutSection
