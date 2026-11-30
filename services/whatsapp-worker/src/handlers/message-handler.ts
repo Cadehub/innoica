@@ -46,6 +46,7 @@ export interface MessageHandlerOptions {
   groupParticipantManager?: (agentId: string, groupJid: string, participants: string[], action: 'add' | 'remove' | 'promote' | 'demote') => Promise<any>;
   groupMetadataFetcher?: (agentId: string, groupJid: string) => Promise<any>;
   botIdentityFetcher?: (agentId: string) => { phoneNumber?: string; jid?: string; lid?: string };
+  pnResolver?: (agentId: string, jidOrLid: string) => Promise<string | undefined>;
 }
 
 export class WhatsAppMessageHandler {
@@ -64,6 +65,7 @@ export class WhatsAppMessageHandler {
   private groupParticipantManager?: (agentId: string, groupJid: string, participants: string[], action: 'add' | 'remove' | 'promote' | 'demote') => Promise<any>;
   private groupMetadataFetcher?: (agentId: string, groupJid: string) => Promise<any>;
   private botIdentityFetcher?: (agentId: string) => { phoneNumber?: string; jid?: string; lid?: string };
+  private pnResolver?: (agentId: string, jidOrLid: string) => Promise<string | undefined>;
   private documentService = new DocumentService();
   private lastGroupSpontaneousReplyTime = new Map<string, number>();
 
@@ -81,6 +83,7 @@ export class WhatsAppMessageHandler {
     this.groupParticipantManager = options?.groupParticipantManager;
     this.groupMetadataFetcher = options?.groupMetadataFetcher;
     this.botIdentityFetcher = options?.botIdentityFetcher;
+    this.pnResolver = options?.pnResolver;
   }
 
   private async checkAndRecoverControlMode(
@@ -237,6 +240,21 @@ export class WhatsAppMessageHandler {
       }
     }
 
+    // Si le chat est un LID (@lid) et que altJid n'était pas fourni dans le message, tenter la résolution Baileys Signal lidMapping
+    if (!normalizedAlt && rawJid.endsWith('@lid') && this.pnResolver) {
+      try {
+        const resolvedPn = await this.pnResolver(agentId, rawJid);
+        if (resolvedPn) {
+          const cleanPn = String(resolvedPn).replace(/@.*$/, '').replace(/:\d+$/, '').replace(/\D/g, '');
+          if (cleanPn.length >= 7 && cleanPn.length <= 15) {
+            normalizedAlt = `${cleanPn}@s.whatsapp.net`;
+          }
+        }
+      } catch {
+        // Fallback transparent si non résolu
+      }
+    }
+
     // Détermination du JID effectif et du numéro de contact (+237...)
     const effectiveJid = (normalizedAlt && normalizedAlt.endsWith('@s.whatsapp.net'))
       ? normalizedAlt
@@ -255,7 +273,7 @@ export class WhatsAppMessageHandler {
     const destinationJid = rawJid;
 
     // Indiquer immédiatement en temps réel que le bot écrit ('composing') dans le chat actif UNIQUEMENT si l'IA va répondre
-    if (!options?.skipAi && this.presenceSender && destinationJid && !destinationJid.includes('23794896031') && !contactPhoneNumber.includes('23794896031')) {
+    if (!options?.skipAi && this.presenceSender && destinationJid) {
       this.presenceSender(agentId, destinationJid, 'composing').catch(() => {});
     }
 
@@ -390,11 +408,6 @@ export class WhatsAppMessageHandler {
       messageId: string;
       workspaceId?: string;
     };
-
-    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
-      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
-      return;
-    }
 
     if (params.skipAi) {
       console.info(`[Message-Handler] Message texte ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
@@ -543,11 +556,6 @@ export class WhatsAppMessageHandler {
       messageId: string;
       workspaceId?: string;
     };
-
-    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
-      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
-      return;
-    }
 
     if (params.skipAi) {
       console.info(`[Message-Handler] Message image ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
@@ -748,11 +756,6 @@ export class WhatsAppMessageHandler {
 
     const { workspaceId, agentStatus, controlMode, conversationId, messageId } = ingestRes;
 
-    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
-      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
-      return;
-    }
-
     if (params.skipAi) {
       console.info(`[Message-Handler] Message document ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
       return;
@@ -920,11 +923,6 @@ export class WhatsAppMessageHandler {
       preferredLanguage?: 'fr' | 'en' | null;
       messageId: string;
     };
-
-    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
-      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
-      return;
-    }
 
     if (params.skipAi) {
       console.info(`[Message-Handler] Message audio ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);

@@ -25,8 +25,9 @@ async function main() {
       messageDeleter: (agentId, toJid, key) => sessionManager.deleteMessage(agentId, toJid, key),
       groupParticipantManager: (agentId, groupJid, participants, action) =>
         sessionManager.manageGroupParticipants(agentId, groupJid, participants, action),
-      groupMetadataFetcher: (agentId, groupJid) => sessionManager.getGroupMetadata(agentId, groupJid),
+      groupMetadataFetcher: (agentId, groupJid) => sessionManager.getCachedGroupMetadata(agentId, groupJid),
       botIdentityFetcher: (agentId) => sessionManager.getBotIdentity(agentId),
+      pnResolver: (agentId, jidOrLid) => sessionManager.resolvePhoneNumberFromLid(agentId, jidOrLid),
     }
   );
 

@@ -202,17 +202,6 @@ export class AIOrchestrator {
       return { success: false, abortedReason: `Agent non actif (statut: ${agent?.status})` };
     }
 
-    // Garde-fou strict anti-envoi vers numéro mis en pause (+23794896031)
-    if (
-      input.contactPhoneNumber?.includes('23794896031') ||
-      input.replyJid?.includes('23794896031')
-    ) {
-      return {
-        success: false,
-        abortedReason: 'Destinataire +23794896031 strictement mis en pause',
-      };
-    }
-
     if (plan?.workspace_status === 'suspended') {
       await this.logExecution(
         agent.workspace_id,

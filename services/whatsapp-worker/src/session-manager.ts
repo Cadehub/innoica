@@ -39,6 +39,7 @@ export class WhatsAppSessionManager {
   private sentMessageIds = new Set<string>();
   private processedIncomingMessageIds = new Set<string>();
   private messageStore = new Map<string, proto.IMessage>();
+  private groupMetadataCache = new Map<string, { data: any; expiresAt: number }>();
   private chatQueues = new Map<string, Promise<void>>();
   private baseSessionDir: string;
   private logger: pino.Logger;
@@ -72,6 +73,45 @@ export class WhatsAppSessionManager {
       jid === 'status@broadcast' ||
       jid.endsWith('@broadcast')
     );
+  }
+
+  public async getCachedGroupMetadata(agentId: string, groupJid: string): Promise<any> {
+    const cacheKey = `${agentId}:${groupJid}`;
+    const cached = this.groupMetadataCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const session = this.sessions.get(agentId);
+    if (!session || session.status !== 'connected') {
+      return undefined;
+    }
+    try {
+      const data = await session.sock.groupMetadata(groupJid);
+      if (data) {
+        this.groupMetadataCache.set(cacheKey, {
+          data,
+          expiresAt: Date.now() + 5 * 60 * 1000,
+        });
+      }
+      return data;
+    } catch {
+      return undefined;
+    }
+  }
+
+  public invalidateGroupMetadataCache(agentId: string, groupJid: string) {
+    this.groupMetadataCache.delete(`${agentId}:${groupJid}`);
+  }
+
+  public async resolvePhoneNumberFromLid(agentId: string, jidOrLid: string): Promise<string | undefined> {
+    const session = this.sessions.get(agentId);
+    if (!session?.sock) return undefined;
+    try {
+      const pn = await (session.sock as any)?.signalRepository?.lidMapping?.getPNForLID?.(jidOrLid);
+      return pn ? String(pn) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private rememberMessage(keyId: string | null | undefined, message: proto.IMessage | null | undefined) {
@@ -259,12 +299,13 @@ export class WhatsAppSessionManager {
       printQRInTerminal: false, // INTERDICTION ABSOLUE DU QR
       logger: baileysLogger,
       browser: browserConfig,
-      markOnlineOnConnect: true,
+      markOnlineOnConnect: false,
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
       syncFullHistory: false,
       generateHighQualityLinkPreview: true,
       shouldIgnoreJid: (jid: string) => this.shouldIgnoreRemoteJid(jid),
+      cachedGroupMetadata: async (jid: string) => this.getCachedGroupMetadata(agentId, jid),
       getMessage: async (key: proto.IMessageKey) => (key.id ? this.messageStore.get(key.id) : undefined),
     });
 
@@ -283,36 +324,29 @@ export class WhatsAppSessionManager {
     // Sauvegarde continue des identifiants d'authentification
     sock.ev.on('creds.update', saveCreds);
 
-    // Journalisation diagnostique brute des stanzas CB:message / CB:ib reçues sur le WebSocket
+    // Invalidation du cache de métadonnées de groupe lors de modifications
+    sock.ev.on('groups.update', (updates) => {
+      for (const update of updates) {
+        if (update.id) this.invalidateGroupMetadataCache(agentId, update.id);
+      }
+    });
+    sock.ev.on('group-participants.update', (update) => {
+      if (update.id) this.invalidateGroupMetadataCache(agentId, update.id);
+    });
+
+    // Journalisation diagnostique brute des stanzas CB:message / CB:ib reçues sur le WebSocket (purement informative)
     try {
       (sock as any).ws?.on?.('CB:message', (node: any) => {
         const a = node?.attrs || {};
         this.logger.info(
           `[WA-Raw] CB:message agent=${agentId} from=${a.from || ''} participant=${a.participant || ''} id=${a.id || ''} type=${a.type || ''} offline=${a.offline || ''}`
         );
-        // Libération immédiate de l'event-buffer Baileys pour un dispatch temps réel sans blocage
-        setImmediate(() => {
-          if (this.sessions.get(agentId)?.sock === sock) {
-            try {
-              (sock.ev as any)?.flush?.();
-            } catch {}
-          }
-        });
       });
       (sock as any).ws?.on?.('CB:ib', (node: any) => {
         const children = Array.isArray(node?.content)
           ? node.content.map((c: any) => c?.tag || 'unknown').join(',')
           : '';
         this.logger.info(`[WA-Raw] CB:ib agent=${agentId} children=[${children}]`);
-        if (children.split(',').includes('offline')) {
-          setImmediate(() => {
-            if (this.sessions.get(agentId)?.sock === sock) {
-              try {
-                (sock.ev as any)?.flush?.();
-              } catch {}
-            }
-          });
-        }
       });
     } catch {
       // Ignorer si ws non attaché dans un environnement mocké
@@ -334,12 +368,6 @@ export class WhatsAppSessionManager {
         this.logger.info(
           `[WA-Worker] connection.update agent=${agentId} connection=${connection} isNewLogin=${Boolean(isNewLogin)} pendingNotifs=${String(receivedPendingNotifications)} isOnline=${String(isOnline)}`
         );
-      }
-
-      if (typeof receivedPendingNotifications !== 'undefined' && receivedPendingNotifications) {
-        try {
-          (sock.ev as any)?.flush?.();
-        } catch {}
       }
 
       if (qr && resolveReady) {
@@ -383,11 +411,6 @@ export class WhatsAppSessionManager {
         this.startSessionWatchdog(agentId, sock);
         await this.updateDbConnectionStatus(agentId, 'connected');
 
-        // Flush immédiat et complet de l'event-buffer Baileys
-        try {
-          (sock.ev as any)?.flush?.();
-        } catch {}
-
         // Déclaration active de présence 'available' pour indiquer à WhatsApp que le client est en ligne
         try {
           if (!sock.user?.name && (state.creds.me as any)?.name) {
@@ -399,22 +422,6 @@ export class WhatsAppSessionManager {
         } catch (err: any) {
           this.logger.warn(`[WA-Worker] Envoi présence 'available' non bloquant agent ${agentId}: ${err?.message}`);
         }
-
-        // Flushes de sécurité complémentaires rapprochés (200ms et 1000ms)
-        setTimeout(() => {
-          if (this.sessions.get(agentId)?.sock === sock) {
-            try {
-              (sock.ev as any)?.flush?.();
-            } catch {}
-          }
-        }, 200);
-        setTimeout(() => {
-          if (this.sessions.get(agentId)?.sock === sock) {
-            try {
-              (sock.ev as any)?.flush?.();
-            } catch {}
-          }
-        }, 1000);
       }
     });
 
@@ -639,12 +646,6 @@ export class WhatsAppSessionManager {
       ? toPhone
       : `${normalizePhoneNumberForBaileys(toPhone)}@s.whatsapp.net`;
 
-    // Garde-fou strict anti-envoi vers conversation en pause (ex: +23794896031)
-    if (jid.includes('23794896031')) {
-      this.logger.warn(`[WA-Worker] Envoi strictement bloqué vers numéro en pause (+23794896031)`);
-      return { messageId: 'blocked_paused' };
-    }
-
     const preMessageId = `3EB0${crypto.randomBytes(9).toString('hex').toUpperCase()}`;
     if (this.sentMessageIds.size > 2000) {
       this.sentMessageIds.clear();
@@ -742,12 +743,6 @@ export class WhatsAppSessionManager {
     const jid = toPhone.includes('@')
       ? toPhone
       : `${normalizePhoneNumberForBaileys(toPhone)}@s.whatsapp.net`;
-
-    // Garde-fou strict anti-envoi vers conversation en pause (ex: +23794896031)
-    if (jid.includes('23794896031')) {
-      this.logger.warn(`[WA-Worker] Envoi strictement bloqué vers numéro en pause (+23794896031)`);
-      return { messageId: 'blocked_paused' };
-    }
 
     const preMessageId = `3EB0${crypto.randomBytes(9).toString('hex').toUpperCase()}`;
     if (this.sentMessageIds.size > 2000) {
@@ -859,11 +854,6 @@ export class WhatsAppSessionManager {
       const jid = toJid.includes('@')
         ? toJid
         : `${normalizePhoneNumberForBaileys(toJid)}@s.whatsapp.net`;
-
-      // Garde-fou strict anti-envoi vers conversation en pause (ex: +23794896031)
-      if (jid.includes('23794896031')) {
-        return;
-      }
 
       await session.sock.sendPresenceUpdate(presence, jid);
       this.logger.debug(`[WA-Worker] Présence ${presence} envoyée vers ${jid} pour agent ${agentId}`);

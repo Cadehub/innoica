@@ -141,12 +141,11 @@ describe('WhatsApp Quoted Replies & Group Intelligence', () => {
       expect(handleNoReply('blabla hors sujet', '[NO_REPLY]')).toBe('[NO_REPLY]');
     });
 
-    it('bloque strictement tout envoi ou notification vers le numéro en pause (+23794896031)', () => {
-      const isPausedNumber = (target: string) => target.includes('23794896031');
-      expect(isPausedNumber('+23794896031')).toBe(true);
-      expect(isPausedNumber('23794896031@s.whatsapp.net')).toBe(true);
-      expect(isPausedNumber('+237692265718')).toBe(false);
-      expect(isPausedNumber('+237654016097')).toBe(false);
+    it('bloque les réponses IA lorsque le mode de contrôle est paused', () => {
+      const isPausedMode = (mode: string) => mode === 'paused';
+      expect(isPausedMode('paused')).toBe(true);
+      expect(isPausedMode('ai_active')).toBe(false);
+      expect(isPausedMode('human_takeover')).toBe(false);
     });
 
     it('détecte correctement les commandes de groupe même pour un message fromMe du propriétaire', () => {
