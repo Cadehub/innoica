@@ -213,12 +213,44 @@ export class AIOrchestrator {
       return { success: false, abortedReason: 'Workspace suspendu par l’administration.' };
     }
 
-    // 2. Vérification 1 : Mode de contrôle conversationnel (Human Takeover)
-    if (!conv || conv.control_mode === 'human_takeover' || conv.control_mode === 'paused') {
+    // 2. Vérification 1 : Mode de contrôle conversationnel (Human Takeover & Auto-Recovery)
+    if (!conv || conv.control_mode === 'paused') {
       return {
         success: false,
-        abortedReason: `Réponse IA bloquée : mode de conversation = ${conv?.control_mode}`,
+        abortedReason: `Réponse IA bloquée : mode de conversation = ${conv?.control_mode || 'introuvable'}`,
       };
+    }
+
+    if (conv.control_mode === 'human_takeover') {
+      const incomingText = input.incomingMessage || '';
+      const hasIntent = /^(bonjour|bonsoir|salut|hello|hi|hey|coucou|yo|commander|commande|achat|acheter|prix|tarif|combien|dispo|disponible|stock|catalogue|menu|infos?|aide|svp|merci|https?:\/\/|www\.)/i.test(
+        incomingText.trim()
+      );
+      const lastActivity = conv.last_message_at || (conv as any).updated_at;
+      const isInactive = !lastActivity || Date.now() - new Date(lastActivity).getTime() > 15 * 60 * 1000;
+
+      if (hasIntent || isInactive) {
+        console.info(
+          `[AI-Runtime] Auto-récupération du mode IA pour conversation ${conv.id} (hasIntent=${hasIntent}, isInactive=${isInactive}). Reprise active.`
+        );
+        conv.control_mode = 'ai_active';
+        try {
+          await this.supabase
+            .from('conversations')
+            .update({
+              control_mode: 'ai_active',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', conv.id);
+        } catch (err: any) {
+          console.warn(`[AI-Runtime] Erreur update control_mode: ${err?.message}`);
+        }
+      } else {
+        return {
+          success: false,
+          abortedReason: `Réponse IA bloquée : mode de conversation = human_takeover`,
+        };
+      }
     }
 
     const isAudioInput = input.incomingMessageType === 'audio';

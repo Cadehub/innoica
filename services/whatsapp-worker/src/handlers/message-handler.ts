@@ -80,6 +80,63 @@ export class WhatsAppMessageHandler {
     this.groupMetadataFetcher = options?.groupMetadataFetcher;
   }
 
+  private async checkAndRecoverControlMode(
+    conversationId: string,
+    currentMode: 'ai_active' | 'human_takeover' | 'paused',
+    textContent: string
+  ): Promise<'ai_active' | 'human_takeover' | 'paused'> {
+    if (currentMode !== 'human_takeover') {
+      return currentMode;
+    }
+
+    const hasIntent = /^(bonjour|bonsoir|salut|hello|hi|hey|coucou|yo|commander|commande|achat|acheter|prix|tarif|combien|dispo|disponible|stock|catalogue|menu|infos?|aide|svp|merci|https?:\/\/|www\.)/i.test(
+      (textContent || '').trim()
+    );
+
+    let isInactive = false;
+    try {
+      const { data: conv } = await this.supabase
+        .from('conversations')
+        .select('last_message_at, updated_at')
+        .eq('id', conversationId)
+        .single();
+
+      if (conv) {
+        const lastActivity = conv.last_message_at || conv.updated_at;
+        if (lastActivity) {
+          const diffMs = Date.now() - new Date(lastActivity).getTime();
+          if (diffMs > 15 * 60 * 1000) {
+            isInactive = true;
+          }
+        } else {
+          isInactive = true;
+        }
+      }
+    } catch (err: any) {
+      console.warn(`[Message-Handler] Erreur vérification inactivité human_takeover: ${err?.message}`);
+    }
+
+    if (hasIntent || isInactive) {
+      console.info(
+        `[Message-Handler] Auto-récupération du mode IA pour conversation ${conversationId} (hasIntent=${hasIntent}, isInactive=${isInactive}). Reprise active.`
+      );
+      try {
+        await this.supabase
+          .from('conversations')
+          .update({
+            control_mode: 'ai_active',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', conversationId);
+      } catch (err: any) {
+        console.error(`[Message-Handler] Échec update control_mode -> ai_active: ${err?.message}`);
+      }
+      return 'ai_active';
+    }
+
+    return currentMode;
+  }
+
   private extractMessageText(message: proto.IMessage | null | undefined): string {
     const unwrapped = unwrapProtoMessage(message);
     if (!unwrapped) return '';
@@ -340,8 +397,16 @@ export class WhatsAppMessageHandler {
       console.info(`[Message-Handler] Agent ${params.agentId} inactif (statut: ${agentStatus}).`);
       return;
     }
-    if (controlMode === 'human_takeover' || controlMode === 'paused') {
-      console.info(`[Message-Handler] Conversation ${conversationId} en mode ${controlMode}. L'IA ne répond pas.`);
+    let effectiveControlMode = controlMode;
+    if (effectiveControlMode === 'human_takeover') {
+      effectiveControlMode = await this.checkAndRecoverControlMode(
+        conversationId,
+        effectiveControlMode,
+        params.textContent
+      );
+    }
+    if (effectiveControlMode === 'human_takeover' || effectiveControlMode === 'paused') {
+      console.info(`[Message-Handler] Conversation ${conversationId} en mode ${effectiveControlMode}. L'IA ne répond pas.`);
       return;
     }
 
@@ -480,8 +545,16 @@ export class WhatsAppMessageHandler {
       console.info(`[Message-Handler] Agent ${params.agentId} inactif (statut: ${agentStatus}).`);
       return;
     }
-    if (controlMode === 'human_takeover' || controlMode === 'paused') {
-      console.info(`[Message-Handler] Conversation ${conversationId} en mode ${controlMode}. Image non traitée par l'IA.`);
+    let effectiveControlMode = controlMode;
+    if (effectiveControlMode === 'human_takeover') {
+      effectiveControlMode = await this.checkAndRecoverControlMode(
+        conversationId,
+        effectiveControlMode,
+        params.imageDescriptor?.caption || 'image'
+      );
+    }
+    if (effectiveControlMode === 'human_takeover' || effectiveControlMode === 'paused') {
+      console.info(`[Message-Handler] Conversation ${conversationId} en mode ${effectiveControlMode}. Image non traitée par l'IA.`);
       return;
     }
 
@@ -667,7 +740,15 @@ export class WhatsAppMessageHandler {
       return;
     }
     if (agentStatus !== 'active' && agentStatus !== 'connected') return;
-    if (controlMode === 'human_takeover' || controlMode === 'paused') return;
+    let effectiveControlMode = controlMode;
+    if (effectiveControlMode === 'human_takeover') {
+      effectiveControlMode = await this.checkAndRecoverControlMode(
+        conversationId,
+        effectiveControlMode,
+        params.docMessage?.fileName || params.docMessage?.title || 'document'
+      );
+    }
+    if (effectiveControlMode === 'human_takeover' || effectiveControlMode === 'paused') return;
 
     if (!this.mediaDownloader) {
       console.warn('[Message-Handler] Aucun mediaDownloader configuré pour télécharger le document');
@@ -831,8 +912,16 @@ export class WhatsAppMessageHandler {
       console.info(`[Message-Handler] Agent ${params.agentId} inactif (statut: ${agentStatus}). Audio non traité.`);
       return;
     }
-    if (controlMode === 'human_takeover' || controlMode === 'paused') {
-      console.info(`[Message-Handler] Conversation ${conversationId} en mode ${controlMode}. Audio non téléchargé.`);
+    let effectiveControlMode = controlMode;
+    if (effectiveControlMode === 'human_takeover') {
+      effectiveControlMode = await this.checkAndRecoverControlMode(
+        conversationId,
+        effectiveControlMode,
+        'audio'
+      );
+    }
+    if (effectiveControlMode === 'human_takeover' || effectiveControlMode === 'paused') {
+      console.info(`[Message-Handler] Conversation ${conversationId} en mode ${effectiveControlMode}. Audio non téléchargé.`);
       return;
     }
 

@@ -1562,7 +1562,7 @@ export function InboxClient({
                 <div className="flex items-center gap-2 min-w-0">
                   <UserCheck className="h-4 w-4 text-amber-600 shrink-0" />
                   <span className="truncate">
-                    <strong>Prise en main manuelle active</strong> — Vous répondez directement à la place de l'IA.
+                    <strong>Prise en main manuelle temporaire</strong> — L'IA reprendra automatiquement après 15 min d'inactivité ou sur nouvelle demande client.
                   </span>
                 </div>
                 <button
