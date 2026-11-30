@@ -15,7 +15,7 @@ export async function POST(
     // 1. Fetch store settings
     const { data: store, error: storeErr } = await supabase
       .from('store_settings')
-      .select('id, workspace_id, store_name, notification_phone, order_notification_phone, builder_layout')
+      .select('id, workspace_id, store_name, notification_phone, builder_layout')
       .eq('store_slug', storeSlug)
       .eq('is_active', true)
       .maybeSingle();

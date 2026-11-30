@@ -919,14 +919,13 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
             // Récupérer les paramètres de boutique pour la notification et le slug
             const { data: storeSetting } = await this.supabase
               .from('store_settings')
-              .select('store_slug, order_notification_phone, notification_phone, builder_layout')
+              .select('store_slug, notification_phone, builder_layout')
               .eq('workspace_id', agent.workspace_id)
               .maybeSingle();
 
             const storeSlug = catalogPayloadData?.storeSlug || storeSetting?.store_slug || 'boutique';
             const layout = (storeSetting?.builder_layout as Record<string, unknown>) || {};
-            const rawManagerPhone = (storeSetting?.order_notification_phone ||
-              storeSetting?.notification_phone ||
+            const rawManagerPhone = (storeSetting?.notification_phone ||
               layout.order_notification_phone ||
               layout.notification_phone) as string | undefined;
 
@@ -1063,12 +1062,12 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
         try {
           const { data: storeSetting } = await this.supabase
             .from('store_settings')
-            .select('order_notification_phone, notification_phone, builder_layout')
+            .select('notification_phone, builder_layout')
             .eq('workspace_id', agent.workspace_id)
             .maybeSingle();
 
           const layout = (storeSetting?.builder_layout as Record<string, unknown>) || {};
-          const rawManagerPhone = (storeSetting?.order_notification_phone || storeSetting?.notification_phone || layout.order_notification_phone || layout.notification_phone) as string | undefined;
+          const rawManagerPhone = (storeSetting?.notification_phone || layout.order_notification_phone || layout.notification_phone) as string | undefined;
           if (rawManagerPhone && this.whatsappWorkerUrl) {
             const digits = rawManagerPhone.replace(/\D/g, '');
             const managerPhone = digits.length === 9 && digits.startsWith('6') ? `237${digits}` : digits;

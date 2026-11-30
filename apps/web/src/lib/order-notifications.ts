@@ -43,12 +43,12 @@ export async function notifyMerchantOfOrder(
 
       const { data: store } = await supabase
         .from('store_settings')
-        .select('store_name, notification_phone, order_notification_phone, builder_layout')
+        .select('store_name, notification_phone, builder_layout')
         .eq('workspace_id', order.workspace_id)
         .maybeSingle();
 
       const layout = (store?.builder_layout as Record<string, unknown>) || {};
-      const rawPhone = (store?.order_notification_phone || store?.notification_phone || layout.order_notification_phone || layout.notification_phone) as string | null;
+      const rawPhone = (store?.notification_phone || layout.order_notification_phone || layout.notification_phone) as string | null;
 
       if (!rawPhone) return { sent: false, reason: 'no_manager_phone' };
 
