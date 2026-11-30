@@ -202,6 +202,17 @@ export class AIOrchestrator {
       return { success: false, abortedReason: `Agent non actif (statut: ${agent?.status})` };
     }
 
+    // Garde-fou strict anti-envoi vers numéro mis en pause (+23794896031)
+    if (
+      input.contactPhoneNumber?.includes('23794896031') ||
+      input.replyJid?.includes('23794896031')
+    ) {
+      return {
+        success: false,
+        abortedReason: 'Destinataire +23794896031 strictement mis en pause',
+      };
+    }
+
     if (plan?.workspace_status === 'suspended') {
       await this.logExecution(
         agent.workspace_id,
@@ -568,9 +579,14 @@ export class AIOrchestrator {
           m.message_type === 'audio' && m.sender_type === 'contact'
             ? `[Message vocal ${m.voice_metadata?.detectedLanguage || activeLanguage}] `
             : '';
+        let content = `${prefix}${m.content || ''}`;
+        // Limiter la taille des messages individuels d'historique pour éviter le débordement de contexte/TPM
+        if (content.length > 2000) {
+          content = `${content.slice(0, 1800)}... [contenu historique condensé]`;
+        }
         return {
           role: m.sender_type === 'contact' ? 'user' : 'assistant',
-          content: `${prefix}${m.content}`,
+          content,
         };
       });
 
@@ -724,14 +740,21 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
         const msg = String(err?.message || '');
         if (
           agent.ai_provider === 'groq' &&
-          (msg.includes('model_not_found') || msg.includes('(404)') || msg.includes('(429)') || msg.includes('(503)'))
+          (msg.includes('model_not_found') ||
+            msg.includes('(404)') ||
+            msg.includes('(429)') ||
+            msg.includes('(413)') ||
+            msg.includes('(503)') ||
+            msg.includes('rate_limit_exceeded') ||
+            msg.includes('Request too large') ||
+            msg.includes('tokens per minute'))
         ) {
           try {
             // Modèles de repli réels et disponibles sur le cluster Groq :
-            // 1. qwen/qwen3.8-27b (ultra-rapide, réponse immédiate FR/EN)
-            // 2. openai/gpt-oss-120b (grande capacité 120B)
-            // 3. openai/gpt-oss-20b (haute disponibilité)
-            const groqPool = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+            // 1. qwen/qwen3.8-27b (ultra-rapide, réponse immédiate FR/EN, haute limite TPM)
+            // 2. openai/gpt-oss-20b (haute disponibilité)
+            // 3. openai/gpt-oss-120b (grande capacité 120B)
+            const groqPool = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
             const candidates = groqPool.filter((m) => m !== targetModel);
             let lastErr: any = err;
             let fallbackReply: string | undefined;
@@ -1111,10 +1134,18 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
           cleanReply = activeLanguage === 'en'
             ? "Boost your business and sales 24/7 with our tailored AI WhatsApp solutions! Contact us to accelerate your growth."
             : "Donnez un véritable coup de boost à votre activité et à vos ventes grâce à nos solutions digitales et agents WhatsApp intelligents opérationnels 24h/24 ! Contactez-nous pour propulser vos résultats.";
-        } else {
+        } else if (/goal/i.test(incomingMessage)) {
           cleanReply = activeLanguage === 'en'
             ? "Our goal: automate customer relations, accelerate order processing, and ensure 24/7 responsiveness on WhatsApp."
             : "Notre objectif : automatiser votre relation client, traiter instantanément vos commandes et garantir une présence professionnelle 24h/24 sur WhatsApp pour maximiser votre réussite.";
+        } else if (/aide|help/i.test(incomingMessage)) {
+          cleanReply = activeLanguage === 'en'
+            ? "Available group commands: /boost (growth & tips), /goal (our mission), /services (our offerings). How can I assist you today?"
+            : "Commandes disponibles dans ce groupe : /boost (conseils & performance), /goal (notre mission), /services (nos offres & catalogue). Comment puis-je vous aider aujourd'hui ?";
+        } else {
+          cleanReply = activeLanguage === 'en'
+            ? "Discover our services and automated digital solutions on WhatsApp. Feel free to ask any specific questions!"
+            : "Découvrez nos services digitaux et solutions d'agents WhatsApp intelligents. N'hésitez pas à nous poser vos questions précises !";
         }
       } else {
         await this.releaseQuota(idempotencyKey, 'group_unrelated_no_reply');

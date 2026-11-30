@@ -255,7 +255,7 @@ export class WhatsAppMessageHandler {
     const destinationJid = rawJid;
 
     // Indiquer immédiatement en temps réel que le bot écrit ('composing') dans le chat actif UNIQUEMENT si l'IA va répondre
-    if (!options?.skipAi && this.presenceSender && destinationJid) {
+    if (!options?.skipAi && this.presenceSender && destinationJid && !destinationJid.includes('23794896031') && !contactPhoneNumber.includes('23794896031')) {
       this.presenceSender(agentId, destinationJid, 'composing').catch(() => {});
     }
 
@@ -390,6 +390,11 @@ export class WhatsAppMessageHandler {
       messageId: string;
       workspaceId?: string;
     };
+
+    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
+      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
+      return;
+    }
 
     if (params.skipAi) {
       console.info(`[Message-Handler] Message texte ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
@@ -538,6 +543,11 @@ export class WhatsAppMessageHandler {
       messageId: string;
       workspaceId?: string;
     };
+
+    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
+      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
+      return;
+    }
 
     if (params.skipAi) {
       console.info(`[Message-Handler] Message image ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
@@ -738,6 +748,11 @@ export class WhatsAppMessageHandler {
 
     const { workspaceId, agentStatus, controlMode, conversationId, messageId } = ingestRes;
 
+    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
+      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
+      return;
+    }
+
     if (params.skipAi) {
       console.info(`[Message-Handler] Message document ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
       return;
@@ -905,6 +920,11 @@ export class WhatsAppMessageHandler {
       preferredLanguage?: 'fr' | 'en' | null;
       messageId: string;
     };
+
+    if (params.contactPhoneNumber.includes('23794896031') || params.rawJid.includes('23794896031')) {
+      console.info(`[Message-Handler] Contact ${params.contactPhoneNumber} est strictement en pause. Aucun dispatch IA.`);
+      return;
+    }
 
     if (params.skipAi) {
       console.info(`[Message-Handler] Message audio ingéré en base avec skipAi: true (conversationId: ${conversationId}).`);
@@ -1232,6 +1252,12 @@ export class WhatsAppMessageHandler {
     };
 
     const textContent = this.extractMessageText(msg.message);
+    const cleanText = textContent.trim();
+    const lower = cleanText.toLowerCase();
+
+    // Commandes slash prioritaires (/boost, /goal, /aide, /services, etc.) et détection de mots-clés
+    const isSlashCommand = /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(cleanText);
+    const hasBoostOrGoal = /\b\/(?:boost|goal)\b/i.test(cleanText) || /\b(?:boost|goal)\b/i.test(lower);
 
     if (options?.skipAi) {
       try {
@@ -1249,12 +1275,23 @@ export class WhatsAppMessageHandler {
       }
       return;
     }
-    const mentions = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+
+    const unwrappedMsg = unwrapProtoMessage(msg.message);
+    const contextInfo =
+      (unwrappedMsg as any)?.extendedTextMessage?.contextInfo ||
+      (unwrappedMsg as any)?.imageMessage?.contextInfo ||
+      (unwrappedMsg as any)?.videoMessage?.contextInfo ||
+      (unwrappedMsg as any)?.documentMessage?.contextInfo ||
+      (msg.message as any)?.extendedTextMessage?.contextInfo;
+
+    const mentions: string[] = contextInfo?.mentionedJid || [];
+    const quotedParticipant = contextInfo?.participant as string | undefined;
     const participantJid = (msg.key?.participant || (msg as any)?.participant || '') as string;
     const isFromMe = Boolean(msg.key?.fromMe);
 
-    // Ne jamais répondre à ses propres messages (anti-boucle absolue)
-    if (isFromMe) {
+    // Ne jamais répondre à ses propres messages ordinaires (anti-boucle),
+    // mais autoriser les commandes explicites (/boost, /goal, slash commands) même si envoyées depuis le compte du bot pour test
+    if (isFromMe && !isSlashCommand && !hasBoostOrGoal) {
       return;
     }
 
@@ -1451,9 +1488,6 @@ export class WhatsAppMessageHandler {
       return;
     }
 
-    const unwrappedMsg = unwrapProtoMessage(msg.message);
-    const quotedParticipant = (unwrappedMsg as any)?.extendedTextMessage?.contextInfo?.participant as string | undefined;
-
     const botIdentity = this.botIdentityFetcher ? this.botIdentityFetcher(agentId) : undefined;
     const botPhoneDigits = botIdentity?.phoneNumber ? botIdentity.phoneNumber.replace(/\D/g, '') : '';
     const botJid = botIdentity?.jid;
@@ -1480,12 +1514,6 @@ export class WhatsAppMessageHandler {
       /@(?:bot|agent|innoica)\b/i.test(textContent)
     );
 
-    const cleanText = textContent.trim();
-    const lower = cleanText.toLowerCase();
-
-    // Commandes slash prioritaires (/boost, /goal, /aide, /services, etc.) et détection de mots-clés
-    const isSlashCommand = /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(cleanText);
-    const hasBoostOrGoal = /\b\/(?:boost|goal)\b/i.test(cleanText) || /\b(?:boost|goal)\b/i.test(lower);
     const matchedKeyword = Boolean(
       isSlashCommand ||
       hasBoostOrGoal ||
@@ -1591,6 +1619,10 @@ export class WhatsAppMessageHandler {
           commandContext = '\n[Action demandée: /boost] : L\'utilisateur demande un /boost. Formule une réponse dynamique, stimulante et commerciale mettant en valeur les opportunités, résultats et solutions offerts par notre entreprise pour booster son activité. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
         } else if (/goal/i.test(cleanText)) {
           commandContext = '\n[Action demandée: /goal] : L\'utilisateur demande le /goal. Présente clairement la mission principale, les objectifs et la valeur ajoutée de notre agent et de nos solutions pour les membres. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
+        } else if (/aide|help/i.test(cleanText)) {
+          commandContext = '\n[Action demandée: /aide] : Présente brièvement les commandes disponibles dans ce groupe (/boost, /goal, /services, /tarifs) et comment l\'agent peut aider les membres. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
+        } else if (/services?|menu|catalogue|tarifs?/i.test(cleanText)) {
+          commandContext = '\n[Action demandée: /services] : Présente de façon claire et concise nos services et offres phares selon ta base de connaissances et ton catalogue. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
         }
       }
 

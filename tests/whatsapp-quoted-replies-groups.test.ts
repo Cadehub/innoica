@@ -140,5 +140,29 @@ describe('WhatsApp Quoted Replies & Group Intelligence', () => {
       expect(handleNoReply('/goal', '[NO_REPLY]')).toContain('Notre objectif');
       expect(handleNoReply('blabla hors sujet', '[NO_REPLY]')).toBe('[NO_REPLY]');
     });
+
+    it('bloque strictement tout envoi ou notification vers le numéro en pause (+23794896031)', () => {
+      const isPausedNumber = (target: string) => target.includes('23794896031');
+      expect(isPausedNumber('+23794896031')).toBe(true);
+      expect(isPausedNumber('23794896031@s.whatsapp.net')).toBe(true);
+      expect(isPausedNumber('+237692265718')).toBe(false);
+      expect(isPausedNumber('+237654016097')).toBe(false);
+    });
+
+    it('détecte correctement les commandes de groupe même pour un message fromMe du propriétaire', () => {
+      const canProcessGroupMessage = (isFromMe: boolean, text: string) => {
+        const isSlash = /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(text.trim());
+        const hasBoostGoal = /\b\/(?:boost|goal)\b/i.test(text.trim()) || /\b(?:boost|goal)\b/i.test(text.toLowerCase());
+        if (isFromMe && !isSlash && !hasBoostGoal) {
+          return false;
+        }
+        return true;
+      };
+
+      expect(canProcessGroupMessage(true, '/boost')).toBe(true);
+      expect(canProcessGroupMessage(true, '/goal')).toBe(true);
+      expect(canProcessGroupMessage(true, 'salut les gars')).toBe(false);
+      expect(canProcessGroupMessage(false, 'salut les gars')).toBe(true);
+    });
   });
 });

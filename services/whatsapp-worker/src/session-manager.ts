@@ -860,6 +860,11 @@ export class WhatsAppSessionManager {
         ? toJid
         : `${normalizePhoneNumberForBaileys(toJid)}@s.whatsapp.net`;
 
+      // Garde-fou strict anti-envoi vers conversation en pause (ex: +23794896031)
+      if (jid.includes('23794896031')) {
+        return;
+      }
+
       await session.sock.sendPresenceUpdate(presence, jid);
       this.logger.debug(`[WA-Worker] Présence ${presence} envoyée vers ${jid} pour agent ${agentId}`);
     } catch (err: any) {

@@ -12,7 +12,7 @@ export async function POST(
 
     const supabase = await createClient();
 
-    // 1. Fetch store settings
+    // 1. Fetch store settings (notification_phone / order_notification_phone)
     const { data: store, error: storeErr } = await supabase
       .from('store_settings')
       .select('id, workspace_id, store_name, notification_phone, builder_layout')
