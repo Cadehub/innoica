@@ -240,43 +240,8 @@ export class WhatsAppSessionManager {
 
     this.logger.info(`[WA-Worker] Initialisation socket pour agent ${agentId} (Baileys v${version.join('.')})`);
 
-    // Configuration STRICTE SANS AUCUN QR CODE avec auto-guérison des sessions Signal corrompues (Bad MAC)
-    const selfLogger = this.logger;
     const baileysLogger = pino({
       level: process.env.BAILEYS_LOG_LEVEL || 'info',
-      hooks: {
-        logMethod(inputArgs, method) {
-          const first = inputArgs[0] as any;
-          if (
-            first &&
-            typeof first === 'object' &&
-            (first.err?.type === 'SessionError' ||
-              first.error?.name === 'SessionError' ||
-              String(first.msg || '').includes('failed to decrypt message') ||
-              String(first.err?.message || '').includes('Bad MAC'))
-          ) {
-            const rawTargetJid = first.key?.remoteJid || first.jid || first.sender || first.author || '';
-            if (rawTargetJid) {
-              const targetBase = String(rawTargetJid).split('@')[0].split(':')[0].replace(/\D/g, '');
-              if (targetBase && targetBase.length >= 5) {
-                fs.readdir(sessionDir)
-                  .then((files) => {
-                    for (const f of files) {
-                      if (f.startsWith(`session-${targetBase}`) || f.startsWith(`session-${rawTargetJid}`)) {
-                        fs.unlink(path.join(sessionDir, f)).catch(() => {});
-                        selfLogger.warn(
-                          `[WA-Worker] [Auto-guérison Signal] suppression de la session corrompue ${f} pour débloquer la communication avec ${rawTargetJid}`
-                        );
-                      }
-                    }
-                  })
-                  .catch(() => {});
-              }
-            }
-          }
-          return method.apply(this, inputArgs as any);
-        },
-      },
     });
     const createSocket = (makeWASocket as any).default ?? makeWASocket;
     const browserConfig = (Browsers as any)?.macOS?.('Chrome') ?? ['Mac OS', 'Chrome', '14.4.1'];
@@ -524,9 +489,11 @@ export class WhatsAppSessionManager {
           rawTs = Math.floor(rawTs / 1000);
         }
         const nowSec = Math.floor(Date.now() / 1000);
-        const messageAgeSec = rawTs > 0 ? nowSec - rawTs : 0;
-        const isStaleMessage = rawTs > 0 && messageAgeSec > 300; // Ancien de plus de 5 minutes
-        const isRecentMsg = rawTs === 0 || messageAgeSec <= 3600;
+        const messageAgeSec = rawTs > 0 ? Math.max(0, nowSec - rawTs) : 0;
+        // Un message reçu en direct (type === 'notify') n'est JAMAIS obsolète, même avec une dérive d'horloge.
+        // Pour les synchronisations hors-ligne (type === 'append'), on n'ignore que les messages anciens de plus de 24h.
+        const isStaleMessage = type !== 'notify' && rawTs > 0 && messageAgeSec > 86400;
+        const isRecentMsg = rawTs === 0 || messageAgeSec <= 86400;
 
         const isGroupMsg = jid.endsWith('@g.us');
         const allowSelfTest = Boolean(
@@ -551,7 +518,7 @@ export class WhatsAppSessionManager {
           const skipAi = isStaleMessage;
           if (isStaleMessage) {
             this.logger.info(
-              `[WA-Worker] Message ancien détecté (> 300s, age=${messageAgeSec}s, id=${msgId}) pour agent ${agentId} - Ingestion DB uniquement, génération IA désactivée`
+              `[WA-Worker] Message ancien détecté (> 24h, age=${messageAgeSec}s, type=${type}, id=${msgId}) pour agent ${agentId} - Ingestion DB uniquement, génération IA désactivée`
             );
           }
           this.enqueueChatTask(`${agentId}:${jidBase || jid}`, async () => {
