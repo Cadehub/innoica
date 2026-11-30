@@ -639,6 +639,12 @@ export class WhatsAppSessionManager {
       ? toPhone
       : `${normalizePhoneNumberForBaileys(toPhone)}@s.whatsapp.net`;
 
+    // Garde-fou strict anti-envoi vers conversation en pause (ex: +23794896031)
+    if (jid.includes('23794896031')) {
+      this.logger.warn(`[WA-Worker] Envoi strictement bloqué vers numéro en pause (+23794896031)`);
+      return { messageId: 'blocked_paused' };
+    }
+
     const preMessageId = `3EB0${crypto.randomBytes(9).toString('hex').toUpperCase()}`;
     if (this.sentMessageIds.size > 2000) {
       this.sentMessageIds.clear();
@@ -736,6 +742,12 @@ export class WhatsAppSessionManager {
     const jid = toPhone.includes('@')
       ? toPhone
       : `${normalizePhoneNumberForBaileys(toPhone)}@s.whatsapp.net`;
+
+    // Garde-fou strict anti-envoi vers conversation en pause (ex: +23794896031)
+    if (jid.includes('23794896031')) {
+      this.logger.warn(`[WA-Worker] Envoi strictement bloqué vers numéro en pause (+23794896031)`);
+      return { messageId: 'blocked_paused' };
+    }
 
     const preMessageId = `3EB0${crypto.randomBytes(9).toString('hex').toUpperCase()}`;
     if (this.sentMessageIds.size > 2000) {
@@ -968,6 +980,21 @@ export class WhatsAppSessionManager {
       throw new Error(`Agent ${agentId} n'est pas connecté à WhatsApp`);
     }
     return await session.sock.newsletterMetadata('jid', channelJid);
+  }
+
+  /**
+   * Récupère l'identité du bot (numéro de téléphone, JID, LID) pour un agent
+   */
+  public getBotIdentity(agentId: string): { phoneNumber?: string; jid?: string; lid?: string } {
+    const session = this.sessions.get(agentId);
+    if (!session) return {};
+    const ownUserPhone = (session.sock.user?.id || (session.sock as any)?.authState?.creds?.me?.id || session.phoneNumber)?.split(':')[0]?.split('@')[0];
+    const ownUserLid = ((session.sock.user as any)?.lid || (session.sock as any)?.authState?.creds?.me?.lid)?.split(':')[0]?.split('@')[0];
+    return {
+      phoneNumber: ownUserPhone || session.phoneNumber,
+      jid: ownUserPhone ? `${ownUserPhone}@s.whatsapp.net` : undefined,
+      lid: ownUserLid ? `${ownUserLid}@lid` : undefined,
+    };
   }
 
   /**

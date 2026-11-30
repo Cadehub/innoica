@@ -659,6 +659,7 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
 - N'étale JAMAIS spontanément l'ensemble des informations de l'entreprise (adresse, coordonnées, horaires, liste de tous les services ou catalogue) lors d'un simple bonjour ! Attends que le client pose une question spécifique.
 7. RÈGLES STRICTES DE PARTICIPATION DANS LES GROUPES WHATSAPP :
 - Si cet échange a lieu dans un groupe WhatsApp : tu ne dois répondre QUE si le message concerne directement ce qui se trouve dans ta base de connaissances <connaissances_autorisees> (y compris les formations, règles de groupe ou services) ou ton catalogue de produits/services.
+- Les commandes du groupe comme /boost, /goal, /aide, /services, /menu, /tarifs font partie intégrante de ton rôle : formule pour ces commandes une réponse énergique, inspirante et professionnelle présentant nos atouts et solutions (ne renvoie JAMAIS [NO_REPLY] pour ces commandes).
 - Si le message dans le groupe est une discussion générale entre membres, une plaisanterie, une salutation générale, un sujet sans rapport avec l'entreprise ou hors de ta base de connaissances autorisée : TU DOIS IMPÉRATIVEMENT RÉPONDRE UNIQUEMENT ET EXACTEMENT :
 [NO_REPLY]
 - Ne renvoie rien d'autre : uniquement le mot-clé [NO_REPLY]. Le système n'enverra ainsi aucun message inutile dans le groupe pour ne pas polluer la discussion.
@@ -1101,19 +1102,35 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
 
     // Interception stricte pour les groupes WhatsApp : si la réponse est [NO_REPLY], libérer le quota et rester silencieux
     if (cleanReply.includes('[NO_REPLY]')) {
-      await this.releaseQuota(idempotencyKey, 'group_unrelated_no_reply');
-      await this.logExecution(
-        agent.workspace_id,
-        agentId,
-        'info',
-        'group_unrelated_no_reply',
-        `Message de groupe ignoré car hors de la base de connaissances ([NO_REPLY]).`
-      );
-      return {
-        success: true,
-        reply: '[NO_REPLY]',
-        abortedReason: 'group_unrelated_no_reply',
-      };
+      const isExplicitCommand = /\b\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?)\b/i.test(incomingMessage) ||
+        /\b(?:boost|goal)\b/i.test(incomingMessage);
+
+      if (isExplicitCommand) {
+        // En cas de commande explicite, ne pas laisser le bot muet même si l'LLM a renvoyé [NO_REPLY]
+        if (/boost/i.test(incomingMessage)) {
+          cleanReply = activeLanguage === 'en'
+            ? "Boost your business and sales 24/7 with our tailored AI WhatsApp solutions! Contact us to accelerate your growth."
+            : "Donnez un véritable coup de boost à votre activité et à vos ventes grâce à nos solutions digitales et agents WhatsApp intelligents opérationnels 24h/24 ! Contactez-nous pour propulser vos résultats.";
+        } else {
+          cleanReply = activeLanguage === 'en'
+            ? "Our goal: automate customer relations, accelerate order processing, and ensure 24/7 responsiveness on WhatsApp."
+            : "Notre objectif : automatiser votre relation client, traiter instantanément vos commandes et garantir une présence professionnelle 24h/24 sur WhatsApp pour maximiser votre réussite.";
+        }
+      } else {
+        await this.releaseQuota(idempotencyKey, 'group_unrelated_no_reply');
+        await this.logExecution(
+          agent.workspace_id,
+          agentId,
+          'info',
+          'group_unrelated_no_reply',
+          `Message de groupe ignoré car hors de la base de connaissances ([NO_REPLY]).`
+        );
+        return {
+          success: true,
+          reply: '[NO_REPLY]',
+          abortedReason: 'group_unrelated_no_reply',
+        };
+      }
     }
 
     // 7. Application déterministe côté serveur du Watermark Free (impossible à contourner par prompt)

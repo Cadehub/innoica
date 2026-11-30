@@ -45,6 +45,7 @@ export interface MessageHandlerOptions {
   ) => Promise<{ messageId: string }>;
   groupParticipantManager?: (agentId: string, groupJid: string, participants: string[], action: 'add' | 'remove' | 'promote' | 'demote') => Promise<any>;
   groupMetadataFetcher?: (agentId: string, groupJid: string) => Promise<any>;
+  botIdentityFetcher?: (agentId: string) => { phoneNumber?: string; jid?: string; lid?: string };
 }
 
 export class WhatsAppMessageHandler {
@@ -62,6 +63,7 @@ export class WhatsAppMessageHandler {
   ) => Promise<{ messageId: string }>;
   private groupParticipantManager?: (agentId: string, groupJid: string, participants: string[], action: 'add' | 'remove' | 'promote' | 'demote') => Promise<any>;
   private groupMetadataFetcher?: (agentId: string, groupJid: string) => Promise<any>;
+  private botIdentityFetcher?: (agentId: string) => { phoneNumber?: string; jid?: string; lid?: string };
   private documentService = new DocumentService();
   private lastGroupSpontaneousReplyTime = new Map<string, number>();
 
@@ -78,6 +80,7 @@ export class WhatsAppMessageHandler {
     this.messageSender = options?.messageSender;
     this.groupParticipantManager = options?.groupParticipantManager;
     this.groupMetadataFetcher = options?.groupMetadataFetcher;
+    this.botIdentityFetcher = options?.botIdentityFetcher;
   }
 
   private async checkAndRecoverControlMode(
@@ -1190,10 +1193,43 @@ export class WhatsAppMessageHandler {
       console.warn(`[WA-Worker] Erreur worker_get_group_config pour groupe ${groupJid}:`, configErr.message);
     }
 
-    if (!config || !config.is_active) {
-      console.info(`[WA-Group] Groupe ${groupJid} non configuré ou inactif pour agent ${agentId}. Message ignoré.`);
+    // Si le groupe est explicitement configuré et désactivé par l'utilisateur, on l'ignore
+    if (config && config.is_active === false) {
+      console.info(`[WA-Group] Groupe ${groupJid} explicitement inactif pour agent ${agentId}. Message ignoré.`);
       return;
     }
+
+    let groupMeta: any = null;
+    if (this.groupMetadataFetcher) {
+      try {
+        groupMeta = await this.groupMetadataFetcher(agentId, groupJid);
+      } catch {}
+    }
+
+    // Configuration effective : configuration spécifique ou règles intelligentes par défaut (héritées)
+    const effectiveConfig = config || {
+      workspace_id: undefined,
+      agent_id: agentId,
+      group_jid: groupJid,
+      group_name: groupMeta?.subject || 'Groupe WhatsApp',
+      is_active: true,
+      monitor_mode: 'intelligent',
+      feature_conversational_intelligence: true,
+      feature_moderation: false,
+      feature_anti_link: false,
+      feature_image_analysis: true,
+      feature_document_analysis: true,
+      keywords: ['boost', 'goal', '/boost', '/goal'],
+      custom_instructions: '',
+      allowed_participants: [],
+      allowed_link_senders: [],
+      moderation_rules: {
+        block_unauthorized_links: false,
+        block_commercial_ads: false,
+        max_warnings: 3,
+        auto_kick: false,
+      },
+    };
 
     const textContent = this.extractMessageText(msg.message);
 
@@ -1202,7 +1238,7 @@ export class WhatsAppMessageHandler {
         await this.supabase.rpc('worker_ingest_inbound_message', {
           p_agent_id: agentId,
           p_contact_phone: groupJid,
-          p_push_name: config.group_name || 'Groupe WhatsApp',
+          p_push_name: effectiveConfig.group_name || 'Groupe WhatsApp',
           p_wa_message_id: msg.key?.id || '',
           p_content: textContent,
           p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
@@ -1243,8 +1279,7 @@ export class WhatsAppMessageHandler {
     }
 
     // 3. Si toujours non résolu, inspecter les métadonnées du groupe WhatsApp
-    let groupMeta: any = null;
-    if (this.groupMetadataFetcher) {
+    if (!groupMeta && this.groupMetadataFetcher) {
       try {
         groupMeta = await this.groupMetadataFetcher(agentId, groupJid);
       } catch {}
@@ -1274,11 +1309,11 @@ export class WhatsAppMessageHandler {
     if (realPhoneDigits) targetMentionJids.push(`${realPhoneDigits}@s.whatsapp.net`);
 
     // 1. MODÉRATION ET PROTECTION AUTOMATIQUE (SECTION 6)
-    const isModerationActive = config.feature_moderation !== false || config.feature_anti_link === true;
+    const isModerationActive = effectiveConfig.feature_moderation !== false || effectiveConfig.feature_anti_link === true;
     if (isModerationActive) {
       // A. Protection contre les liens non autorisés
       const hasLink = /(?:https?:\/\/|www\.)[^\s]+|wa\.me\/[^\s]+|[a-zA-Z0-9-]+\.(?:com|org|net|io|me|fr|cm|app|ai|tech|store|xyz|link|online)\b[^\s]*/i.test(textContent);
-      if (hasLink && (config.feature_anti_link || config.moderation_rules?.block_unauthorized_links)) {
+      if (hasLink && (effectiveConfig.feature_anti_link || effectiveConfig.moderation_rules?.block_unauthorized_links)) {
         let isGroupAdmin = false;
         try {
           if (groupMeta?.participants) {
@@ -1296,7 +1331,7 @@ export class WhatsAppMessageHandler {
           // Erreur lecture metadata
         }
 
-        const allowedSenders: string[] = config.allowed_link_senders || [];
+        const allowedSenders: string[] = effectiveConfig.allowed_link_senders || [];
         const isWhitelisted = allowedSenders.some(
           (s) =>
             s === participantPhone ||
@@ -1354,8 +1389,8 @@ export class WhatsAppMessageHandler {
             });
           } catch {}
 
-          const maxWarnings = config.moderation_rules?.max_warnings || 3;
-          if (config.moderation_rules?.auto_kick && warningCount >= maxWarnings && this.groupParticipantManager) {
+          const maxWarnings = effectiveConfig.moderation_rules?.max_warnings || 3;
+          if (effectiveConfig.moderation_rules?.auto_kick && warningCount >= maxWarnings && this.groupParticipantManager) {
             await this.groupParticipantManager(agentId, groupJid, [participantJid], 'remove').catch(() => {});
           }
 
@@ -1365,7 +1400,7 @@ export class WhatsAppMessageHandler {
 
       // B. Protection contre le marketing non autorisé
       const hasSpam = /(?:promo(?:tion)?\s+exceptionnelle|rejoignez\s+(?:mon|notre)\s+canal|gagnez\s+de\s+l['’]argent|investissement\s+rentable|crypto\s+(?:signal|pump)|opportunit[ée]\s+unique|d[ée]marrage\s+imm[ée]diat\s+revenus)/i.test(textContent);
-      if (hasSpam && config.moderation_rules?.block_commercial_ads) {
+      if (hasSpam && effectiveConfig.moderation_rules?.block_commercial_ads) {
         if (this.messageDeleter && msg.key) {
           await this.messageDeleter(agentId, groupJid, msg.key).catch(() => {});
         }
@@ -1395,8 +1430,8 @@ export class WhatsAppMessageHandler {
     }
 
     // 2. PARTICIPANTS AUTORISÉS (si liste blanche configurée)
-    if (config.allowed_participants && config.allowed_participants.length > 0) {
-      const isAllowed = config.allowed_participants.some(
+    if (effectiveConfig.allowed_participants && effectiveConfig.allowed_participants.length > 0) {
+      const isAllowed = effectiveConfig.allowed_participants.some(
         (p: string) =>
           p === participantPhone ||
           (realPhoneDigits && p === realPhoneDigits) ||
@@ -1407,40 +1442,72 @@ export class WhatsAppMessageHandler {
     }
 
     // 3. INTELLIGENCE CONVERSATIONNELLE DES GROUPES (SECTION 4)
-    if (config.feature_conversational_intelligence === false) {
+    if (effectiveConfig.feature_conversational_intelligence === false) {
       return;
     }
 
     // Mode 3 : Silencieux
-    if (config.monitor_mode === 'silent') {
+    if (effectiveConfig.monitor_mode === 'silent') {
       return;
     }
 
     const unwrappedMsg = unwrapProtoMessage(msg.message);
-    const quotedParticipant = (unwrappedMsg as any)?.extendedTextMessage?.contextInfo?.participant;
-    const isBotQuoted = quotedParticipant ? quotedParticipant.includes(agentId) : false;
-    const isMentioned = mentions.length > 0 || textContent.includes('@') || isBotQuoted;
-    const matchedKeyword = (config.keywords || []).find((kw: string) =>
-      textContent.toLowerCase().includes(kw.toLowerCase())
+    const quotedParticipant = (unwrappedMsg as any)?.extendedTextMessage?.contextInfo?.participant as string | undefined;
+
+    const botIdentity = this.botIdentityFetcher ? this.botIdentityFetcher(agentId) : undefined;
+    const botPhoneDigits = botIdentity?.phoneNumber ? botIdentity.phoneNumber.replace(/\D/g, '') : '';
+    const botJid = botIdentity?.jid;
+    const botLid = botIdentity?.lid;
+
+    // Détection si le message cite nativement un message du bot
+    const isBotQuoted = Boolean(
+      quotedParticipant &&
+        ((botJid && quotedParticipant === botJid) ||
+          (botLid && quotedParticipant.includes(botLid)) ||
+          (botPhoneDigits && quotedParticipant.includes(botPhoneDigits)) ||
+          quotedParticipant.includes(agentId))
     );
 
-    // Mode 2 : Sur invitation
-    if (config.monitor_mode === 'invitation' || config.monitor_mode === 'mentions_only') {
-      if (!isMentioned) {
+    // Détection si le bot est explicitement mentionné dans les métadonnées WhatsApp ou le texte
+    const isBotMentioned = Boolean(
+      mentions.some((m: string) =>
+        (botJid && m === botJid) ||
+        (botLid && m.includes(botLid)) ||
+        (botPhoneDigits && m.includes(botPhoneDigits))
+      ) ||
+      (botPhoneDigits && textContent.includes(`@${botPhoneDigits}`)) ||
+      (botLid && textContent.includes(`@${botLid}`)) ||
+      /@(?:bot|agent|innoica)\b/i.test(textContent)
+    );
+
+    const cleanText = textContent.trim();
+    const lower = cleanText.toLowerCase();
+
+    // Commandes slash prioritaires (/boost, /goal, /aide, /services, etc.) et détection de mots-clés
+    const isSlashCommand = /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(cleanText);
+    const hasBoostOrGoal = /\b\/(?:boost|goal)\b/i.test(cleanText) || /\b(?:boost|goal)\b/i.test(lower);
+    const matchedKeyword = Boolean(
+      isSlashCommand ||
+      hasBoostOrGoal ||
+      (effectiveConfig.keywords || []).some((kw: string) => lower.includes(kw.toLowerCase()))
+    );
+
+    const isDirectlyAddressed = isBotMentioned || isBotQuoted || isSlashCommand || hasBoostOrGoal;
+
+    // Mode 2 : Sur invitation / mentions_only
+    if (effectiveConfig.monitor_mode === 'invitation' || effectiveConfig.monitor_mode === 'mentions_only') {
+      if (!isDirectlyAddressed && !matchedKeyword) {
         return;
       }
     }
 
     // Mode 1 : Intelligent (mode par défaut)
-    if (config.monitor_mode === 'intelligent' || config.monitor_mode === 'smart_needed' || !config.monitor_mode) {
-      if (!isMentioned && !matchedKeyword) {
+    if (effectiveConfig.monitor_mode === 'intelligent' || effectiveConfig.monitor_mode === 'smart_needed' || !effectiveConfig.monitor_mode) {
+      if (!isDirectlyAddressed && !matchedKeyword) {
         const lastSpontaneous = this.lastGroupSpontaneousReplyTime.get(groupJid) || 0;
         if (Date.now() - lastSpontaneous < 25000) {
           return;
         }
-
-        const cleanText = textContent.trim();
-        const lower = cleanText.toLowerCase();
 
         const isNoise =
           cleanText.length < 4 ||
@@ -1485,7 +1552,7 @@ export class WhatsAppMessageHandler {
       const { data: ingestRes, error: ingestErr } = await this.supabase.rpc('worker_ingest_inbound_message', {
         p_agent_id: agentId,
         p_contact_phone: groupJid,
-        p_push_name: config.group_name || 'Groupe WhatsApp',
+        p_push_name: effectiveConfig.group_name || 'Groupe WhatsApp',
         p_wa_message_id: msg.key?.id || '',
         p_content: textContent,
         p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
@@ -1501,11 +1568,33 @@ export class WhatsAppMessageHandler {
         return;
       }
 
+      let resolvedWorkspaceId = effectiveConfig.workspace_id;
+      if (!resolvedWorkspaceId) {
+        try {
+          const { data: agent } = await this.supabase
+            .from('agents')
+            .select('workspace_id')
+            .eq('id', agentId)
+            .single();
+          resolvedWorkspaceId = agent?.workspace_id;
+        } catch {}
+      }
+
       const senderName = pushNameClean
         ? (realPhoneDigits ? `${pushNameClean} (+${realPhoneDigits})` : pushNameClean)
         : (realPhoneDigits ? `+${realPhoneDigits}` : 'Membre du groupe');
-      const customRules = config.custom_instructions ? `\n[Consignes spécifiques du groupe] : ${config.custom_instructions}` : '';
-      const formattedMessage = `[Message dans le groupe WhatsApp "${config.group_name}" de la part de ${senderName}]\n${textContent}${customRules}\n(Consigne: Tu réponds dans le groupe WhatsApp en citant nativement le message ci-dessus. WhatsApp affiche déjà la citation et l'identité du membre, donc tu ne dois JAMAIS répéter son message et tu ne dois JAMAIS commencer ta réponse par son numéro de téléphone ou un @tag (ex: ne commence jamais par @237... ou un faux numéro). Réponds UNIQUEMENT si le message concerne directement la base de connaissances ou les produits/services de l'entreprise. Si hors-sujet ou conversation générale entre membres, réponds strictement [NO_REPLY]. Si tu réponds, formule une réponse concise, directe et polie en 1 à 3 phrases).`;
+      const customRules = effectiveConfig.custom_instructions ? `\n[Consignes spécifiques du groupe] : ${effectiveConfig.custom_instructions}` : '';
+
+      let commandContext = '';
+      if (isSlashCommand || hasBoostOrGoal) {
+        if (/boost/i.test(cleanText)) {
+          commandContext = '\n[Action demandée: /boost] : L\'utilisateur demande un /boost. Formule une réponse dynamique, stimulante et commerciale mettant en valeur les opportunités, résultats et solutions offerts par notre entreprise pour booster son activité. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
+        } else if (/goal/i.test(cleanText)) {
+          commandContext = '\n[Action demandée: /goal] : L\'utilisateur demande le /goal. Présente clairement la mission principale, les objectifs et la valeur ajoutée de notre agent et de nos solutions pour les membres. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
+        }
+      }
+
+      const formattedMessage = `[Message dans le groupe WhatsApp "${effectiveConfig.group_name}" de la part de ${senderName}]\n${textContent}${customRules}${commandContext}\n(Consigne: Tu réponds dans le groupe WhatsApp en citant nativement le message ci-dessus. WhatsApp affiche déjà la citation et l'identité du membre, donc tu ne dois JAMAIS répéter son message et tu ne dois JAMAIS commencer ta réponse par son numéro de téléphone ou un @tag (ex: ne commence jamais par @237... ou un faux numéro). Si le message est une commande (/boost, /goal, aide, services) ou s'adresse directement à toi, réponds avec précision et enthousiasme. Si c'est une discussion privée hors-sujet entre d'autres membres, réponds strictement [NO_REPLY]. Si tu réponds, formule une réponse concise, directe et polie en 1 à 3 phrases).`;
 
       await this.dispatchToAiRuntime(
         {
@@ -1521,7 +1610,7 @@ export class WhatsAppMessageHandler {
           mentions: targetMentionJids,
           isGroup: true,
         },
-        config.workspace_id
+        resolvedWorkspaceId
       );
     } catch (aiErr) {
       console.error('[WA-Worker] Erreur dispatch IA pour groupe:', aiErr);

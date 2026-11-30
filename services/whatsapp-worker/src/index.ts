@@ -26,6 +26,7 @@ async function main() {
       groupParticipantManager: (agentId, groupJid, participants, action) =>
         sessionManager.manageGroupParticipants(agentId, groupJid, participants, action),
       groupMetadataFetcher: (agentId, groupJid) => sessionManager.getGroupMetadata(agentId, groupJid),
+      botIdentityFetcher: (agentId) => sessionManager.getBotIdentity(agentId),
     }
   );
 

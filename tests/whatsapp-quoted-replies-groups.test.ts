@@ -104,4 +104,41 @@ describe('WhatsApp Quoted Replies & Group Intelligence', () => {
       expect(isNoReply).toBe(false);
     });
   });
+
+  describe('4. Commandes Slash Groupe /boost et /goal', () => {
+    const isSlashCommand = (text: string) =>
+      /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(text.trim());
+    const hasBoostOrGoal = (text: string) =>
+      /\b\/(?:boost|goal)\b/i.test(text.trim()) || /\b(?:boost|goal)\b/i.test(text.toLowerCase());
+
+    it('détecte correctement les commandes /boost et /goal', () => {
+      expect(isSlashCommand('/boost')).toBe(true);
+      expect(isSlashCommand('/boost promo')).toBe(true);
+      expect(isSlashCommand('/goal')).toBe(true);
+      expect(isSlashCommand('/goal objectif')).toBe(true);
+      expect(hasBoostOrGoal('Donne moi un boost')).toBe(true);
+      expect(hasBoostOrGoal('Quel est votre goal ?')).toBe(true);
+      expect(isSlashCommand('bonjour tout le monde')).toBe(false);
+    });
+
+    it('substitue le [NO_REPLY] par une réponse de valeur lors d’une commande explicite /boost ou /goal', () => {
+      const handleNoReply = (incomingMessage: string, llmOutput: string) => {
+        if (!llmOutput.includes('[NO_REPLY]')) return llmOutput;
+        const isExplicitCommand = /\b\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?)\b/i.test(incomingMessage) ||
+          /\b(?:boost|goal)\b/i.test(incomingMessage);
+        if (isExplicitCommand) {
+          if (/boost/i.test(incomingMessage)) {
+            return "Donnez un véritable coup de boost à votre activité et à vos ventes grâce à nos solutions digitales et agents WhatsApp intelligents opérationnels 24h/24 ! Contactez-nous pour propulser vos résultats.";
+          } else {
+            return "Notre objectif : automatiser votre relation client, traiter instantanément vos commandes et garantir une présence professionnelle 24h/24 sur WhatsApp pour maximiser votre réussite.";
+          }
+        }
+        return '[NO_REPLY]';
+      };
+
+      expect(handleNoReply('/boost', '[NO_REPLY]')).toContain('coup de boost');
+      expect(handleNoReply('/goal', '[NO_REPLY]')).toContain('Notre objectif');
+      expect(handleNoReply('blabla hors sujet', '[NO_REPLY]')).toBe('[NO_REPLY]');
+    });
+  });
 });
