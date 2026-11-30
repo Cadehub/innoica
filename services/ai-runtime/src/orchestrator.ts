@@ -10,15 +10,27 @@ import {
   AIProvider,
   applyPlanWatermark,
   ClarificationState,
+  isKnowledgeChunkAllowedForConversation,
+  KnowledgeMetadata,
+  KnowledgePurpose,
+  KnowledgeScope,
+  parseKnowledgeMetadata,
   resolveOfficialAppUrl,
   resolveVoiceCapabilities,
   sanitizeKnowledgeContent,
   VISION_FALLBACK_MESSAGES,
   VoiceMessageMetadata,
 } from '@innoica/shared';
-import { decryptSecret } from '@innoica/shared/server';
+import { decryptSecret, DocumentService } from '@innoica/shared/server';
 import { dispatchLLMCall, LLMContentPart, LLMMessage } from './adapters/index.js';
-import { buildCatalogContextBlock, CatalogContextPayload } from './catalog-context.js';
+import {
+  buildCatalogContextBlock,
+  CatalogContextPayload,
+  CatalogProduct,
+  extractAndValidateAlternativeProductDispatches,
+} from './catalog-context.js';
+import { VisionService } from './vision/vision-service.js';
+
 import {
   buildVoiceSystemDirectives,
   decideVoicePreLlmAction,
@@ -27,6 +39,17 @@ import {
   parseAndStripVoiceState,
   resolveDominantLanguage,
 } from './voice-comprehension.js';
+
+export function stripEmojis(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(
+      /[\u{1F300}-\u{1FAFF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B50}\u{2B55}\u{FE0E}\u{FE0F}\u{1F900}-\u{1F9FF}\u{1F1E6}-\u{1F1FF}]/gu,
+      ''
+    )
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
 
 export interface VoiceAnalysisInput {
   messageId?: string;
@@ -44,16 +67,31 @@ export interface ImageAnalysisInput {
   isCorrupted?: boolean;
 }
 
+export interface DocumentAnalysisInput {
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes?: number;
+  format?: string;
+  extractedText?: string;
+  summary?: string;
+  isStandalone?: boolean;
+}
+
 export interface GenerateResponseInput {
   agentId: string;
   conversationId: string;
   contactPhoneNumber: string;
   replyJid?: string;
   incomingMessage: string;
-  incomingMessageType?: 'text' | 'audio' | 'image';
+  incomingMessageType?: 'text' | 'audio' | 'image' | 'document';
   voiceContext?: VoiceAnalysisInput;
   imageContext?: ImageAnalysisInput;
+  documentContext?: DocumentAnalysisInput;
   idempotencyKey?: string;
+  quotedMessageId?: string;
+  participantJid?: string;
+  mentions?: string[];
+  isGroup?: boolean;
 }
 
 export interface GenerateResponseOutput {
@@ -99,9 +137,16 @@ DIRECTIVES DE COMPRÉHENSION VISUELLE ET D'ANALYSE D'IMAGE (INVIOLABLES) :
 export class AIOrchestrator {
   private supabase = createWorkerSupabaseClient();
   private whatsappWorkerUrl: string;
+  public visionService: VisionService;
+  public documentService: DocumentService;
 
-  constructor(whatsappWorkerUrl = process.env.WHATSAPP_WORKER_URL || 'http://localhost:4001') {
+  constructor(
+    whatsappWorkerUrl = process.env.WHATSAPP_WORKER_URL || 'http://localhost:4001',
+    options?: { visionService?: VisionService; documentService?: DocumentService }
+  ) {
     this.whatsappWorkerUrl = whatsappWorkerUrl;
+    this.visionService = options?.visionService || new VisionService();
+    this.documentService = options?.documentService || new DocumentService();
   }
 
   private getWorkerSecret(): string | null {
@@ -208,6 +253,7 @@ export class AIOrchestrator {
       reason?: string;
       staticReply?: string;
     };
+    let visionAnalysisDescription: string | null = null;
 
     if (isAudioInput) {
       preDecision = decideVoicePreLlmAction({
@@ -226,18 +272,68 @@ export class AIOrchestrator {
             VISION_FALLBACK_MESSAGES.corrupted_image[activeLanguage === 'en' ? 'en' : 'fr'],
         };
       } else if (!isModelVisionCapable) {
-        preDecision = {
-          action: 'send_static',
-          comprehensionStatus: 'insufficient',
-          reason: 'unsupported_model',
-          staticReply:
-            VISION_FALLBACK_MESSAGES.unsupported_model[activeLanguage === 'en' ? 'en' : 'fr'],
-        };
+        // Le modèle conversationnel principal n'a pas de vision (ex: Groq)
+        // -> Utiliser VisionService (Cloudflare Workers AI / Gemini) pour analyser l'image de manière indépendante
+        if (input.imageContext?.base64Data) {
+          try {
+            const imgBuffer = Buffer.from(input.imageContext.base64Data, 'base64');
+            const vRes = await this.visionService.analyzeImage({
+              agentId,
+              imageBuffer: imgBuffer,
+              mimeType: input.imageContext.mimeType,
+              caption: input.imageContext.caption || incomingMessage,
+              language: activeLanguage === 'en' ? 'en' : 'fr',
+            });
+            visionAnalysisDescription = vRes.description;
+            preDecision = {
+              action: 'run_llm',
+              comprehensionStatus: 'sufficient',
+            };
+          } catch (vErr: any) {
+            console.warn(`[AI-Runtime] VisionService fallback error: ${vErr?.message}`);
+            preDecision = {
+              action: 'send_static',
+              comprehensionStatus: 'insufficient',
+              reason: 'unsupported_model',
+              staticReply:
+                VISION_FALLBACK_MESSAGES.unsupported_model[activeLanguage === 'en' ? 'en' : 'fr'],
+            };
+          }
+        } else {
+          preDecision = {
+            action: 'send_static',
+            comprehensionStatus: 'insufficient',
+            reason: 'unsupported_model',
+            staticReply:
+              VISION_FALLBACK_MESSAGES.unsupported_model[activeLanguage === 'en' ? 'en' : 'fr'],
+          };
+        }
       } else {
         preDecision = {
           action: 'run_llm',
           comprehensionStatus: 'sufficient',
         };
+      }
+    } else if (input.incomingMessageType === 'document') {
+      const docCtx = input.documentContext;
+      if (docCtx?.isStandalone) {
+        const standalonePrompt = this.documentService.generateStandaloneFilePrompt(
+          {
+            format: (docCtx.format as any) || 'pdf',
+            fileName: docCtx.fileName,
+            fileSizeBytes: docCtx.fileSizeBytes || 0,
+            text: docCtx.extractedText || '',
+            summary: docCtx.summary || '',
+          },
+          activeLanguage === 'en' ? 'en' : 'fr'
+        );
+        preDecision = {
+          action: 'send_static',
+          comprehensionStatus: 'sufficient',
+          staticReply: standalonePrompt,
+        };
+      } else {
+        preDecision = { action: 'run_llm', comprehensionStatus: 'sufficient' };
       }
     } else {
       preDecision = { action: 'run_llm', comprehensionStatus: 'sufficient' };
@@ -303,7 +399,9 @@ export class AIOrchestrator {
         agentId,
         'warn',
         reason,
-        reason === 'daily_new_conversations_quota_reached'
+        reason === 'daily_workspace_replies_quota_reached'
+          ? `Quota Free atteint : ${quotaRes.usedWorkspaceReplies || 10}/10 réponses du bot consommées pour aujourd'hui (${quotaRes.periodDate} Africa/Douala).`
+          : reason === 'daily_new_conversations_quota_reached'
           ? `Quota Free atteint : ${quotaRes.usedNewConversations}/${quotaRes.maxNewConversations} nouvelles conversations aujourd'hui (${quotaRes.periodDate} Africa/Douala).`
           : `Quota Free atteint dans cette conversation : ${quotaRes.usedConvReplies}/${quotaRes.maxConvReplies} réponses IA aujourd'hui (${quotaRes.periodDate} Africa/Douala).`
       );
@@ -317,6 +415,8 @@ export class AIOrchestrator {
     // 5. Génération de la réponse (statique si Free/échec vocal ou appel BYOK LLM)
     let cleanReply = preDecision.staticReply || '';
     let parsedVoiceState: ReturnType<typeof parseAndStripVoiceState>['parsedState'] = null;
+    let catalogPayloadData: CatalogContextPayload | null = null;
+    let verifiedAlternativeProductsToSend: CatalogProduct[] = [];
     const sensitiveIntent = detectSensitiveActionIntent(incomingMessage);
     const existingClarificationState = (conv.clarification_state || null) as ClarificationState | null;
     let tLlm = 0;
@@ -338,25 +438,87 @@ export class AIOrchestrator {
           convMemories.map((m) => `- ${m.key} : ${m.value}`).join('\n');
       }
 
+      const isGroup = Boolean(replyJid?.endsWith('@g.us') || contactPhoneNumber?.endsWith('@g.us') || (ctx as any)?.isGroup);
+      const groupJid = replyJid?.endsWith('@g.us')
+        ? replyJid
+        : (contactPhoneNumber?.endsWith('@g.us') ? contactPhoneNumber : ((ctx as any)?.groupJid || null));
+
       let knowledgeContext = '';
-      const chunks: Array<{
+      let hasTrainingKnowledge = false;
+      let hasDeepResearchKnowledge = false;
+      let hasGroupManagementKnowledge = false;
+
+      const rawChunks: Array<{
         title?: string;
         source_type?: string;
         source_url?: string | null;
         chunk_index?: number;
         content: string;
+        scope?: KnowledgeScope;
+        purpose?: KnowledgePurpose;
+        usage_context?: string | null;
+        target_group_jids?: string[];
       }> = ctx.knowledgeChunks || [];
 
-      if (chunks.length > 0) {
+      const allowedChunks: Array<{
+        title: string;
+        sourceType: string;
+        sourceUrl: string | null;
+        scope: KnowledgeScope;
+        purpose: KnowledgePurpose;
+        usageContext: string;
+        cleanContent: string;
+      }> = [];
+
+      for (const c of rawChunks) {
+        const parsed = parseKnowledgeMetadata(c.content);
+        const effectiveScope = c.scope || parsed.metadata.scope || 'all';
+        const effectivePurpose = c.purpose || parsed.metadata.purpose || 'general';
+        const effectiveUsageContext = c.usage_context || parsed.metadata.usageContext || '';
+        const effectiveTargetGroups = c.target_group_jids || parsed.metadata.targetGroupJids || [];
+        const cleanContent = parsed.content;
+
+        const meta: KnowledgeMetadata = {
+          scope: effectiveScope,
+          purpose: effectivePurpose,
+          usageContext: effectiveUsageContext,
+          targetGroupJids: effectiveTargetGroups,
+        };
+
+        if (isKnowledgeChunkAllowedForConversation(meta, isGroup, groupJid)) {
+          allowedChunks.push({
+            title: c.title || 'Document',
+            sourceType: (c.source_type || 'info').toUpperCase(),
+            sourceUrl: c.source_url || null,
+            scope: effectiveScope,
+            purpose: effectivePurpose,
+            usageContext: effectiveUsageContext,
+            cleanContent,
+          });
+
+          if (effectivePurpose === 'training') hasTrainingKnowledge = true;
+          if (effectivePurpose === 'deep_research') hasDeepResearchKnowledge = true;
+          if (effectivePurpose === 'group_management') hasGroupManagementKnowledge = true;
+        }
+      }
+
+      if (allowedChunks.length > 0) {
         knowledgeContext =
           `\n<connaissances_autorisees>\n` +
-          `DOCUMENTS ET CONNAISSANCES OFFICIELLES DE L'ENTREPRISE (À UTILISER EN PRIORITÉ ABSOLUE) :\n` +
-          chunks
+          `DOCUMENTS ET CONNAISSANCES OFFICIELLES (À UTILISER EN PRIORITÉ ABSOLUE) :\n` +
+          allowedChunks
             .map((c, i) => {
-              const srcTitle = c.title || `Document ${i + 1}`;
-              const srcType = (c.source_type || 'info').toUpperCase();
-              const urlTag = c.source_url ? ` | Lien : ${c.source_url}` : '';
-              return `[Source : "${srcTitle}" (${srcType})${urlTag}]\n${sanitizeKnowledgeContent(c.content)}`;
+              const urlTag = c.sourceUrl ? ` | Lien : ${c.sourceUrl}` : '';
+              const purposeLabel =
+                c.purpose === 'training'
+                  ? 'Formation & Pédagogie'
+                  : c.purpose === 'deep_research'
+                  ? 'Recherche Approfondie'
+                  : c.purpose === 'group_management'
+                  ? 'Gestion & Animation de Groupe'
+                  : 'Général';
+              const contextTag = c.usageContext ? `\n[Directives de contexte pour ce document] : ${c.usageContext}` : '';
+              return `[Source ${i + 1} : "${c.title}" (${c.sourceType}) | Vocation : ${purposeLabel}${urlTag}]${contextTag}\n${sanitizeKnowledgeContent(c.cleanContent)}`;
             })
             .join('\n\n') +
           `\n</connaissances_autorisees>\n`;
@@ -403,15 +565,42 @@ export class AIOrchestrator {
         const { data: catalogPayload } = await this.supabase.rpc('worker_get_catalog_context', {
           p_workspace_id: agent.workspace_id,
           p_query: incomingMessage || null,
-          p_limit: 25,
+          p_limit: 35,
           p_worker_secret: workerSecret,
         });
+        catalogPayloadData = catalogPayload as CatalogContextPayload;
         catalogContext = buildCatalogContextBlock(
-          catalogPayload as CatalogContextPayload,
+          catalogPayloadData,
           process.env.NEXT_PUBLIC_APP_URL || undefined
         );
       } catch (catalogErr: any) {
         console.warn('[AI-Runtime] Catalogue indisponible (ignoré):', catalogErr?.message);
+      }
+
+      // Injection documentaire et analyse visuelle externe
+      let documentContextBlock = '';
+      if (input.incomingMessageType === 'document' && input.documentContext?.extractedText) {
+        documentContextBlock = `\n<document_content>\nDOCUMENT TRANSMIS PAR L'UTILISATEUR : "${input.documentContext.fileName}" (Format : ${input.documentContext.format || 'document'})\nContenu extrait :\n${input.documentContext.extractedText}\n</document_content>\n`;
+      }
+
+      let visionExternalContext = '';
+      if (visionAnalysisDescription) {
+        visionExternalContext = `\n<vision_analysis>\nANALYSE VISUELLE INDÉPENDANTE DU MOTEUR DE VISION (Objets, scènes et OCR de l'image reçue) :\n${visionAnalysisDescription}\n</vision_analysis>\n`;
+      }
+
+      let specializedDirectives = '';
+      if (hasTrainingKnowledge) {
+        specializedDirectives += `\nDIRECTIVES PÉDAGOGIQUES ET FORMATION :
+- Des documents de formation sont présents dans <connaissances_autorisees>. Adopte une posture de formateur pédagogue, méthodique et encourageant.
+- Explique les concepts de façon structurée et progressive en te basant sur le matériel fourni. Si des directives de contexte spécifiques accompagnent la source, respecte-les rigoureusement.`;
+      }
+      if (hasDeepResearchKnowledge) {
+        specializedDirectives += `\nDIRECTIVES DE RECHERCHE APPROFONDIE :
+- Pour les documents marqués "Recherche Approfondie", fournis des analyses rigoureuses, détaillées et argumentées basées sur les faits et données documentaires.`;
+      }
+      if (hasGroupManagementKnowledge) {
+        specializedDirectives += `\nDIRECTIVES DE GESTION ET MODÉRATION DE GROUPE :
+- Applique fidèlement les règles de communauté, consignes de cadrage et orientations prévues dans les documents de gestion de groupe pour orienter les participants.`;
       }
 
       const systemPromptContent = `${agent.system_prompt}
@@ -419,16 +608,38 @@ export class AIOrchestrator {
 Traits de personnalité : ${traits || 'Professionnel, courtois'}
 Langue détectée pour cet échange : ${activeLanguage === 'en' ? 'Anglais (English)' : 'Français'}
 ${memoryContext}
-${knowledgeContext}${catalogContext}${voiceDirectives}${visionDirectives}
+${knowledgeContext}${catalogContext}${documentContextBlock}${visionExternalContext}${voiceDirectives}${visionDirectives}${specializedDirectives}
 RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
 1. RÈGLE LINGUISTIQUE STRICTE : Tu DOIS IMPÉRATIVEMENT répondre dans la langue exacte utilisée par le client (s'il écrit ou parle en français, réponds en français ; s'il s'exprime en anglais, réponds en anglais ; s'il emploie une autre langue ou un mélange, adapte-toi fidèlement et réponds dans sa langue).
 2. EXPLOITATION TOTALE DES CONNAISSANCES : Tu DOIS impérativement t'appuyer sur l'ensemble des connaissances fournies dans <connaissances_autorisees> (FAQ, fiches produits, documents TXT/PDF, sites web et liens d'entreprise). Réponds avec les informations réelles (services, tarifs, coordonnées, horaires). Si un lien web pertinent est indiqué dans les sources, fournis-le au client pour l'orienter.
 3. CONCISION ET FORMAT WHATSAPP : Formule des messages courts, limpides et agréables à lire sur mobile (WhatsApp).
-4. SÉCURITÉ : Ne simule jamais d'action externe ni de validation de rendez-vous ou transaction sans confirmation humaine. Si une information très spécifique est totalement absente de tes connaissances, reconnais-le poliment et propose d'orienter le client vers l'équipe.`;
+4. SÉCURITÉ : Ne simule jamais d'action externe ni de validation de rendez-vous ou transaction sans confirmation humaine. Si une information très spécifique est totalement absente de tes connaissances, reconnais-le poliment et propose d'orienter le client vers l'équipe.
+5. FIABILITÉ ET VÉRACITÉ ABSOLUE (SECTION 10) :
+- N'invente JAMAIS une information pour combler un manque.
+- Indique clairement et poliment lorsqu'une information n'est pas connue dans tes connaissances ou ton catalogue.
+- Demande des précisions lorsque la question de l'utilisateur est ambiguë ou incomplète.
+- Distingue formellement les faits vérifiés présents dans tes connaissances de tes déductions logiques.
+- Ne prétends JAMAIS avoir consulté un document qui ne t'a pas été fourni ou dont le texte n'a pas été extrait.
+- N'affirme JAMAIS qu'une action technique ou commande a été réalisée sans confirmation explicite.
+- NE METS JAMAIS de citations ou de références visibles entre crochets (comme [1], [Source : ...]) dans tes réponses ordinaires aux utilisateurs sur WhatsApp.
+6. SALUTATIONS NATURELLES ET ANTI-SURCHARGE (ANTI-SLOP) :
+- Si l'utilisateur envoie une simple salutation (« Bonjour », « Salut », « Hello », « Bonsoir », etc.) sans poser de question concrète, réponds de manière courtoise, chaleureuse et TRÈS COURTE (1 à 2 phrases maximum, ex: « Bonjour ! Comment puis-je vous aider aujourd'hui ? »).
+- N'étale JAMAIS spontanément l'ensemble des informations de l'entreprise (adresse, coordonnées, horaires, liste de tous les services ou catalogue) lors d'un simple bonjour ! Attends que le client pose une question spécifique.
+7. RÈGLES STRICTES DE PARTICIPATION DANS LES GROUPES WHATSAPP :
+- Si cet échange a lieu dans un groupe WhatsApp : tu ne dois répondre QUE si le message concerne directement ce qui se trouve dans ta base de connaissances <connaissances_autorisees> (y compris les formations, règles de groupe ou services) ou ton catalogue de produits/services.
+- Si le message dans le groupe est une discussion générale entre membres, une plaisanterie, une salutation générale, un sujet sans rapport avec l'entreprise ou hors de ta base de connaissances autorisée : TU DOIS IMPÉRATIVEMENT RÉPONDRE UNIQUEMENT ET EXACTEMENT :
+[NO_REPLY]
+- Ne renvoie rien d'autre : uniquement le mot-clé [NO_REPLY]. Le système n'enverra ainsi aucun message inutile dans le groupe pour ne pas polluer la discussion.
+- Si le message concerne bien l'entreprise ou une thématique autorisée, formule une réponse pertinente et claire (pour une question simple, 2 à 3 phrases concises ; pour une question de formation ou de recherche, structure ta réponse de façon limpide sans verbiage superflu).
+- Le message de l'utilisateur est déjà cité nativement par la bulle de citation WhatsApp. Tu ne dois JAMAIS répéter ou re-citer la question de l'utilisateur dans ta réponse.
+- Tu ne dois JAMAIS commencer ta réponse par le numéro de téléphone de l'utilisateur ou par un @tag (ex: ne commence JAMAIS par "@237...", "@695...", etc.). N'insère aucun faux numéro ni aucune mention arbitraire de membre. Réponds directement, poliment et précisément à la question posée.
+8. RÈGLE STRICTE ZÉRO ÉMOJI (AUCUN ÉMOJI) : Tu ne dois JAMAIS insérer aucun émoji ni smiley dans tes messages (aucun smiley, aucun symbole graphique comme des visages, étincelles, pouces, fusées ou mains). Rédige toutes tes réponses avec clarté, élégance, courtoisie et professionnalisme, sans aucun émoji.`;
 
       let userTurnContent: string | LLMContentPart[];
 
-      if (isImageInput && input.imageContext?.base64Data) {
+      if (visionAnalysisDescription) {
+        userTurnContent = `[Image reçue analysée par VisionService : ${visionAnalysisDescription}]\n${incomingMessage ? `Demande du client : ${incomingMessage}` : (activeLanguage === 'en' ? 'What can you tell me about this image?' : "Que pouvez-vous m'apprendre sur cette image ?")}`;
+      } else if (isImageInput && input.imageContext?.base64Data) {
         const mime = input.imageContext.mimeType || 'image/jpeg';
         const dataUri = `data:${mime};base64,${input.imageContext.base64Data}`;
         const textPrompt = incomingMessage.trim()
@@ -441,6 +652,8 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
           { type: 'text', text: textPrompt },
           { type: 'image_url', image_url: { url: dataUri } },
         ];
+      } else if (input.incomingMessageType === 'document') {
+        userTurnContent = `[Document reçu : "${input.documentContext?.fileName || 'document'}"]\n${incomingMessage ? `Question du client : ${incomingMessage}` : (activeLanguage === 'en' ? 'Please analyze this document based on our business knowledge.' : "Veuillez analyser ce document en fonction des connaissances de l'entreprise.")}`;
       } else if (isAudioInput) {
         userTurnContent = `[Message vocal ${activeLanguage}] ${incomingMessage}`;
       } else {
@@ -459,11 +672,13 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
       const tLlm0 = Date.now();
       const targetModel =
         agent.ai_provider === 'groq' &&
-        (agent.ai_model === 'llama-3.3-70b-versatile' ||
+        (!agent.ai_model ||
+          agent.ai_model === 'llama-3.3-70b-versatile' ||
           agent.ai_model === 'llama3-70b-8192' ||
-          agent.ai_model === 'llama-3.1-70b-versatile')
-          ? 'openai/gpt-oss-120b'
-          : agent.ai_model;
+          agent.ai_model === 'llama-3.1-70b-versatile' ||
+          agent.ai_model === 'llama-3.1-8b-instant')
+          ? 'qwen/qwen3.8-27b'
+          : (agent.ai_model || 'qwen/qwen3.8-27b');
 
       try {
         generatedReply = await dispatchLLMCall(agent.ai_provider as AIProvider, {
@@ -479,38 +694,63 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
           (msg.includes('model_not_found') || msg.includes('(404)') || msg.includes('(429)') || msg.includes('(503)'))
         ) {
           try {
-            // Modeles de repli : on essaie chacun avant d'abandonner (ne jamais laisser le contact sans reponse)
-            const isRateLimit = msg.includes('(429)') || msg.includes('(503)');
-            const candidates = (isRateLimit
-              ? ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b']
-              : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']
-            ).filter((m) => m !== targetModel);
+            // Modèles de repli réels et disponibles sur le cluster Groq :
+            // 1. qwen/qwen3.8-27b (ultra-rapide, réponse immédiate FR/EN)
+            // 2. openai/gpt-oss-120b (grande capacité 120B)
+            // 3. openai/gpt-oss-20b (haute disponibilité)
+            const groqPool = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+            const candidates = groqPool.filter((m) => m !== targetModel);
             let lastErr: any = err;
             let fallbackReply: string | undefined;
+
             for (const fm of candidates) {
               try {
+                if (msg.includes('(429)') || msg.includes('(503)')) {
+                  await new Promise((r) => setTimeout(r, 600));
+                }
                 fallbackReply = await dispatchLLMCall('groq', {
                   apiKey,
                   model: fm,
                   temperature: Number(agent.ai_temperature) || 0.7,
                   messages: llmMessages,
                 });
-                break;
+                if (fallbackReply && fallbackReply.trim()) break;
               } catch (e: any) {
                 lastErr = e;
               }
             }
-            if (fallbackReply === undefined) throw lastErr;
-            generatedReply = fallbackReply;
+
+            if (fallbackReply && fallbackReply.trim()) {
+              generatedReply = fallbackReply.trim();
+            } else {
+              throw lastErr;
+            }
           } catch (fallbackErr: any) {
-            await this.releaseQuota(idempotencyKey, `llm_call_failed:${fallbackErr.message}`);
-            await this.logExecution(agent.workspace_id, agentId, 'error', 'llm_call_failed', fallbackErr.message);
-            return { success: false, abortedReason: `Échec génération IA: ${fallbackErr.message}` };
+            // En cas d'épuisement total des modèles/quotas IA, ne JAMAIS laisser le contact sans réponse !
+            await this.logExecution(
+              agent.workspace_id,
+              agentId,
+              'warn',
+              'llm_fallback_exhausted',
+              `Modèles IA temporairement saturés: ${fallbackErr.message}. Envoi du message de continuité de service.`
+            );
+            generatedReply =
+              activeLanguage === 'en'
+                ? "Our assistance service is currently experiencing high demand. Your message has been received and our team or assistant will reply to you as soon as possible."
+                : "Notre service d'assistance fait face à une forte affluence en ce moment. Votre message a bien été pris en compte et notre équipe ou assistant vous répondra dans les plus brefs délais.";
           }
         } else {
-          await this.releaseQuota(idempotencyKey, `llm_call_failed:${err.message}`);
-          await this.logExecution(agent.workspace_id, agentId, 'error', 'llm_call_failed', err.message);
-          return { success: false, abortedReason: `Échec génération IA: ${err.message}` };
+          await this.logExecution(
+            agent.workspace_id,
+            agentId,
+            'warn',
+            'llm_provider_exhausted',
+            `Fournisseur ${agent.ai_provider} en échec: ${err.message}. Envoi du message de continuité de service.`
+          );
+          generatedReply =
+            activeLanguage === 'en'
+              ? "Our assistance service is currently experiencing high demand. Your message has been received and our team or assistant will reply to you as soon as possible."
+              : "Notre service d'assistance fait face à une forte affluence en ce moment. Votre message a bien été pris en compte et notre équipe ou assistant vous répondra dans les plus brefs délais.";
         }
       }
       tLlm = Date.now() - tLlm0;
@@ -518,17 +758,343 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
       const stripped = parseAndStripVoiceState(generatedReply);
       cleanReply = stripped.cleanReply || generatedReply.trim();
       parsedVoiceState = stripped.parsedState;
+
+      // Nettoyage déterministe des faux tags de numéros de téléphone et citations répétitives
+      cleanReply = cleanReply
+        .replace(/^@\d{7,16}\s*[:,-]?\s*/i, '')
+        .replace(/^@\w+\s*[:,-]?\s*/i, '')
+        .replace(/^"(?:[^"]+)"\s*[:,-]?\s*/i, '')
+        .replace(/^«(?:[^»]+)»\s*[:,-]?\s*/i, '')
+        .trim();
+
+      // Règle absolue Zéro Emoji : suppression déterministe de tout emoji résiduel
+      cleanReply = stripEmojis(cleanReply);
+
+      // Extraction et validation stricte des recommandations alternatives avec envoi d'image
+      // RÈGLE STRICTE : L'IA recommande et envoie des images SI ET SEULEMENT SI le produit alternatif est STRICTEMENT DISPONIBLE EN STOCK (is_available = true, in_stock = true et stock > 0 si suivi)
+      const catalogProducts = catalogPayloadData?.products || [];
+      if (catalogProducts.length > 0) {
+        const dispatchResult = extractAndValidateAlternativeProductDispatches({
+          replyText: cleanReply,
+          incomingMessage,
+          catalogProducts,
+          maxDispatches: 3,
+        });
+
+        cleanReply = dispatchResult.cleanReply;
+        verifiedAlternativeProductsToSend = dispatchResult.productsToSend;
+
+        for (const rej of dispatchResult.rejectionReasons) {
+          console.warn(`[AI-Runtime] Envoi image rejeté pour « ${rej.target} » : Raison=${rej.reason}`);
+        }
+      }
+
+      // Traitement automatique de la balise de commande WhatsApp [RECORD_STORE_ORDER: {...}]
+      // RÈGLE STRICTE : Transmettre UNIQUEMENT si la commande est réellement validée et conclue avec le client
+      const orderTagMatch = cleanReply.match(/\[RECORD_STORE_ORDER:\s*({[^\]]+})\]/i);
+      let orderData: {
+        customer_name?: string;
+        delivery_address?: string;
+        product_title?: string;
+        price_xaf?: number;
+        product_id?: string;
+        notes?: string;
+      } | null = null;
+
+      if (orderTagMatch) {
+        try {
+          orderData = JSON.parse(orderTagMatch[1]);
+        } catch (err: any) {
+          console.warn('[AI-Runtime] Erreur parsing balise [RECORD_STORE_ORDER]:', err?.message);
+        }
+      }
+
+      // FAIL-SAFE INTELLIGENT : Si la balise est absente mais que l'assistant confirme explicitement la commande
+      if (!orderData) {
+        const lowerIncoming = (incomingMessage || '').toLowerCase().trim();
+        const isConfirmationText =
+          /(?:commande|livraison)\s+(?:est\s+|a\s+bien\s+été\s+)?(?:enregistrée?|transmise?|validée?|confirmée?)/i.test(cleanReply) ||
+          cleanReply.toLowerCase().includes('votre commande est enregistrée') ||
+          cleanReply.toLowerCase().includes('votre commande a bien été transmise');
+
+        const hasCustomerConfirmed =
+          /(oui|confirme|d[' ]accord|c[' ]est bon|valide|expédie|livrez|transmettez|ok\b)/i.test(lowerIncoming);
+
+        if (isConfirmationText && hasCustomerConfirmed) {
+          const catalogProducts = catalogPayloadData?.products || [];
+          let matchedProduct = catalogProducts.find((p) =>
+            cleanReply.toLowerCase().includes(p.title.toLowerCase()) ||
+            lowerIncoming.includes(p.title.toLowerCase())
+          );
+          if (!matchedProduct && catalogProducts.length > 0) {
+            matchedProduct = catalogProducts[0];
+          }
+
+          let extractedName = '';
+          const nameMatch = cleanReply.match(/(?:Merci|Bonjour|Cher|Chère)[,\s]+([A-ZÀ-ÿ][a-zA-ZÀ-ÿ\s'-]{2,30})/);
+          if (nameMatch) {
+            extractedName = nameMatch[1].trim();
+          }
+
+          let extractedAddr = '';
+          const addrMatch = cleanReply.match(/(?:Livraison|Lieu de livraison|Adresse)\s*:\s*([^–\n\r]+)/i);
+          if (addrMatch) {
+            extractedAddr = addrMatch[1].trim();
+          }
+
+          if (matchedProduct && (extractedName || extractedAddr)) {
+            orderData = {
+              customer_name: extractedName || 'Client WhatsApp',
+              delivery_address: extractedAddr || 'Adresse confirmée sur WhatsApp',
+              product_title: matchedProduct.title,
+              price_xaf: matchedProduct.price_xaf,
+              product_id: matchedProduct.id,
+              notes: 'Commande validée et transmise sur WhatsApp (détection fail-safe)',
+            };
+          }
+        }
+      }
+
+      if (orderData) {
+        try {
+          const rawCustomerName = (orderData.customer_name || '').trim();
+          const rawDeliveryAddress = (orderData.delivery_address || '').trim();
+          const productTitle = (orderData.product_title || 'Article commandé').trim();
+          const priceXaf = Number(orderData.price_xaf || 0);
+          const customerPhone = contactPhoneNumber || '';
+
+          // 1. Validation de l'intégrité des coordonnées : aucun placeholder autorisé
+          const invalidNamePatterns = [/^<.*>$/, /client whatsapp/i, /^inconnu$/i, /^non spécifi/i, /^nom$/i];
+          const invalidAddrPatterns = [/^<.*>$/, /non spécifi/i, /^inconnue?$/i, /^adresse$/i, /^ville_quartier$/i, /^n\/?a$/i];
+
+          const isPlaceholderName = !rawCustomerName || invalidNamePatterns.some((p) => p.test(rawCustomerName));
+          const isPlaceholderAddr = !rawDeliveryAddress || invalidAddrPatterns.some((p) => p.test(rawDeliveryAddress));
+
+          // 2. Vérification que le message entrant n'est pas un premier message de demande préliminaire
+          const lowerIncoming = (incomingMessage || '').toLowerCase().trim();
+          const isFirstInquiry =
+            (lowerIncoming.includes('est-il disponible') || lowerIncoming.includes('souhaite commander')) &&
+            !/(oui|confirme|d[' ]accord|c[' ]est bon|valide|expédie|livrez|transmettez|ok\b)/i.test(lowerIncoming);
+
+          if (isPlaceholderName || isPlaceholderAddr || isFirstInquiry) {
+            console.warn(
+              `[AI-Runtime] Commande ignorée car incomplète ou prématurée (attente coordonnées complètes et confirmation client). Nom: "${rawCustomerName}", Adresse: "${rawDeliveryAddress}"`
+            );
+          } else {
+            const customerName = rawCustomerName;
+            const deliveryAddress = rawDeliveryAddress;
+
+            // Récupérer les paramètres de boutique pour la notification et le slug
+            const { data: storeSetting } = await this.supabase
+              .from('store_settings')
+              .select('store_slug, order_notification_phone, notification_phone, builder_layout')
+              .eq('workspace_id', agent.workspace_id)
+              .maybeSingle();
+
+            const storeSlug = catalogPayloadData?.storeSlug || storeSetting?.store_slug || 'boutique';
+            const layout = (storeSetting?.builder_layout as Record<string, unknown>) || {};
+            const rawManagerPhone = (storeSetting?.order_notification_phone ||
+              storeSetting?.notification_phone ||
+              layout.order_notification_phone ||
+              layout.notification_phone) as string | undefined;
+
+            // Résoudre le produit dans le catalogue
+            const catalogProducts = catalogPayloadData?.products || [];
+            const foundProduct =
+              catalogProducts.find(
+                (p) =>
+                  (orderData?.product_id && p.id === orderData.product_id) ||
+                  p.title.toLowerCase() === productTitle.toLowerCase() ||
+                  p.slug === productTitle.toLowerCase()
+              ) || catalogProducts[0];
+
+            let orderNum: string | null = null;
+
+            // 1. Appel prioritaire à l'atout atomique PostgreSQL create_store_order (SECURITY DEFINER)
+            if (foundProduct?.id && storeSlug) {
+              try {
+                const { data: orderRes, error: rpcErr } = await this.supabase.rpc('create_store_order', {
+                  p_store_slug: storeSlug,
+                  p_customer_name: customerName,
+                  p_customer_phone: customerPhone,
+                  p_delivery_method: 'delivery',
+                  p_delivery_address: deliveryAddress,
+                  p_payment_method: 'cash_on_delivery',
+                  p_items: [
+                    {
+                      productId: foundProduct.id,
+                      quantity: 1,
+                    },
+                  ],
+                  p_delivery_notes: `Commande conclue sur WhatsApp avec l'agent ${agent.name || ''}`,
+                  p_metadata: {
+                    source: 'whatsapp_ai_agent',
+                    agentPhone: contactPhoneNumber || '',
+                    agentId: agentId,
+                    orderNotes: orderData.notes || null,
+                  },
+                });
+
+                if (orderRes?.ok && orderRes?.orderNumber) {
+                  orderNum = orderRes.orderNumber;
+                  console.log(`[AI-Runtime] Commande créée avec succès via RPC create_store_order: ${orderNum}`);
+                } else if (rpcErr) {
+                  console.warn('[AI-Runtime] RPC create_store_order a retourné une erreur:', rpcErr);
+                }
+              } catch (rpcEx) {
+                console.warn('[AI-Runtime] Exception appel create_store_order:', rpcEx);
+              }
+            }
+
+            // 2. Fallback d'insertion directe si le RPC a échoué
+            if (!orderNum) {
+              orderNum = `CMD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+              try {
+                const { data: newOrder } = await this.supabase
+                  .from('store_orders')
+                  .insert({
+                    workspace_id: agent.workspace_id,
+                    order_number: orderNum,
+                    customer_name: customerName,
+                    customer_phone: customerPhone,
+                    delivery_address: deliveryAddress,
+                    delivery_method: 'delivery',
+                    subtotal_xaf: priceXaf || foundProduct?.price_xaf || 0,
+                    total_amount_xaf: priceXaf || foundProduct?.price_xaf || 0,
+                    payment_method: 'cash_on_delivery',
+                    payment_status: 'pending_verification',
+                    order_status: 'confirmed',
+                    notes: `Commande WhatsApp validée et conclue avec le client via agent ${agent.name || ''}`,
+                  })
+                  .select('id')
+                  .maybeSingle();
+
+                if (newOrder?.id) {
+                  await this.supabase.from('store_order_items').insert({
+                    order_id: newOrder.id,
+                    product_id: foundProduct?.id || null,
+                    product_title: productTitle || foundProduct?.title || 'Article commandé',
+                    quantity: 1,
+                    unit_price_xaf: priceXaf || foundProduct?.price_xaf || 0,
+                    total_price_xaf: priceXaf || foundProduct?.price_xaf || 0,
+                  });
+                }
+              } catch (insErr) {
+                console.warn('[AI-Runtime] Fallback direct insertion échoué:', insErr);
+              }
+            }
+
+            // 3. Transmission immédiate au numéro enregistré pour la réception des commandes
+            if (rawManagerPhone && this.whatsappWorkerUrl) {
+              const digits = rawManagerPhone.replace(/\D/g, '');
+              const managerPhone =
+                digits.length === 9 && (digits.startsWith('6') || digits.startsWith('2'))
+                  ? `237${digits}`
+                  : digits;
+
+              const notificationMessage = `[INNOICA COMMANDE VALIDÉE] Commande ${orderNum} conclue !\nClient : ${customerName} (${customerPhone})\nAdresse : ${deliveryAddress}\nArticle : ${productTitle} (${(priceXaf || foundProduct?.price_xaf || 0).toLocaleString('fr-FR')} FCFA)\nStatut : Commande confirmée et validée avec le client sur WhatsApp.`;
+
+              await fetch(`${this.whatsappWorkerUrl}/api/sessions/${agentId}/send`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-worker-secret': process.env.WORKER_INTERNAL_SECRET || '',
+                },
+                body: JSON.stringify({
+                  toPhone: managerPhone,
+                  text: notificationMessage,
+                }),
+              }).catch((err) => console.warn('[AI-Runtime] Échec envoi alerte commande validée:', err?.message));
+
+              console.log(`[AI-Runtime] Alerte commande ${orderNum} transmise au responsable WhatsApp (${managerPhone})`);
+            }
+
+            // 4. Audit log dans les logs d'exécution
+            await this.logExecution(
+              agent.workspace_id,
+              agentId,
+              'info',
+              'store_order_recorded_and_notified',
+              `Commande ${orderNum} enregistrée pour ${customerName} (${productTitle}) et notifiée au responsable (${rawManagerPhone || 'non configuré'})`
+            );
+          }
+        } catch (e) {
+          console.error('[AI-Runtime] Erreur enregistrement commande WhatsApp:', e);
+        }
+        cleanReply = cleanReply.replace(/\[RECORD_STORE_ORDER:\s*({[^\]]+})\]/gi, '').trim();
+      }
+
+      // Traitement automatique de l'escalade responsable [ESCALATE_TO_ORDER_MANAGER: ...]
+      const escalateMatch = cleanReply.match(/\[ESCALATE_TO_ORDER_MANAGER:\s*([^\]]+)\]/i);
+      if (escalateMatch) {
+        const question = escalateMatch[1].trim();
+        try {
+          const { data: storeSetting } = await this.supabase
+            .from('store_settings')
+            .select('order_notification_phone, notification_phone, builder_layout')
+            .eq('workspace_id', agent.workspace_id)
+            .maybeSingle();
+
+          const layout = (storeSetting?.builder_layout as Record<string, unknown>) || {};
+          const rawManagerPhone = (storeSetting?.order_notification_phone || storeSetting?.notification_phone || layout.order_notification_phone || layout.notification_phone) as string | undefined;
+          if (rawManagerPhone && this.whatsappWorkerUrl) {
+            const digits = rawManagerPhone.replace(/\D/g, '');
+            const managerPhone = digits.length === 9 && digits.startsWith('6') ? `237${digits}` : digits;
+
+            await this.logExecution(
+              agent.workspace_id,
+              agentId,
+              'info',
+              'order_escalation_requested',
+              `Question spécifique client ${contactPhoneNumber} : ${question}`
+            );
+
+            fetch(`${this.whatsappWorkerUrl}/api/sessions/${agentId}/send`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-worker-secret': process.env.WORKER_INTERNAL_SECRET || '',
+              },
+              body: JSON.stringify({
+                toPhone: managerPhone,
+                text: `[INNOICA QUESTION COMMANDE] Le client ${contactPhoneNumber} a une question particulière :\n"${question}"\n\nPour lui répondre directement via votre agent, répondez simplement à ce message par :\n@reponse <votre réponse>`,
+              }),
+            }).catch((err) => console.warn('[AI-Runtime] Échec envoi alerte question:', err?.message));
+          }
+        } catch (e) {
+          console.error('[AI-Runtime] Erreur escalade responsable commande:', e);
+        }
+        cleanReply = cleanReply.replace(/\[ESCALATE_TO_ORDER_MANAGER:\s*([^\]]+)\]/gi, '').trim();
+      }
+    }
+
+    // Interception stricte pour les groupes WhatsApp : si la réponse est [NO_REPLY], libérer le quota et rester silencieux
+    if (cleanReply.includes('[NO_REPLY]')) {
+      await this.releaseQuota(idempotencyKey, 'group_unrelated_no_reply');
+      await this.logExecution(
+        agent.workspace_id,
+        agentId,
+        'info',
+        'group_unrelated_no_reply',
+        `Message de groupe ignoré car hors de la base de connaissances ([NO_REPLY]).`
+      );
+      return {
+        success: true,
+        reply: '[NO_REPLY]',
+        abortedReason: 'group_unrelated_no_reply',
+      };
     }
 
     // 7. Application déterministe côté serveur du Watermark Free (impossible à contourner par prompt)
     const hasWatermark = Boolean(quotaRes.hasWatermark ?? plan?.has_watermark ?? true);
-    const finalOutboundText = applyPlanWatermark(cleanReply, {
+    const rawOutboundText = applyPlanWatermark(cleanReply, {
       hasWatermark,
       language: activeLanguage,
       templateFr: settings?.watermark_template_fr,
       templateEn: settings?.watermark_template_en,
       officialUrl: resolveOfficialAppUrl(settings?.official_domain),
     });
+    const finalOutboundText = stripEmojis(rawOutboundText);
 
     // 8. DOUBLE VÉRIFICATION ATOMIQUE : Human Takeover & Quota juste avant l'envoi WhatsApp
     const { data: recheckedMode } = await this.supabase.rpc('worker_check_control_mode', {
@@ -556,13 +1122,24 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
     let sentMessageId: string | undefined;
     const tWa0 = Date.now();
     try {
+      const outboundPayload: any = {
+        toPhone: replyJid || contactPhoneNumber,
+        text: finalOutboundText,
+      };
+      if (input.quotedMessageId) {
+        outboundPayload.quotedMessageId = input.quotedMessageId;
+      }
+      if (input.participantJid) {
+        outboundPayload.participantJid = input.participantJid;
+      }
+      if (input.mentions && input.mentions.length > 0) {
+        outboundPayload.mentions = input.mentions;
+      }
+
       const sendRes = await fetch(`${this.whatsappWorkerUrl}/api/sessions/${agentId}/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          toPhone: replyJid || contactPhoneNumber,
-          text: finalOutboundText,
-        }),
+        body: JSON.stringify(outboundPayload),
       });
 
       if (!sendRes.ok) {
@@ -593,6 +1170,74 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
       p_sender_type: 'agent',
       p_worker_secret: workerSecret,
     });
+
+    // Dispatch des photos de produits alternatifs strictement en stock via WhatsApp Worker
+    if (verifiedAlternativeProductsToSend.length > 0) {
+      for (const altProd of verifiedAlternativeProductsToSend.slice(0, 3)) {
+        const imageUrl = altProd.images?.find(
+          (img) => img && (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('data:image/'))
+        );
+        if (!imageUrl) continue;
+
+        try {
+          const formattedPrice = altProd.price_xaf.toLocaleString(activeLanguage === 'en' ? 'en-US' : 'fr-FR');
+          const cleanTitle = stripEmojis(altProd.title);
+          const caption =
+            activeLanguage === 'en'
+              ? `${cleanTitle} - ${formattedPrice} XAF (Available in stock)`
+              : `${cleanTitle} - ${formattedPrice} FCFA (Disponible en stock)`;
+
+          const mediaPayload: any = {
+            toPhone: replyJid || contactPhoneNumber,
+            mediaUrl: imageUrl,
+            mediaType: 'image',
+            caption,
+          };
+          if (input.quotedMessageId) {
+            mediaPayload.quotedMessageId = input.quotedMessageId;
+          }
+          if (input.participantJid) {
+            mediaPayload.participantJid = input.participantJid;
+          }
+          if (input.mentions && input.mentions.length > 0) {
+            mediaPayload.mentions = input.mentions;
+          }
+
+          const mediaRes = await fetch(`${this.whatsappWorkerUrl}/api/sessions/${agentId}/send-media`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(mediaPayload),
+          });
+
+          if (mediaRes.ok) {
+            const mediaData = await mediaRes.json();
+            const logContent = imageUrl.startsWith('data:')
+              ? `[Photo produit: ${cleanTitle}] data:image/... (base64)`
+              : `[Photo produit: ${cleanTitle}] ${imageUrl}`;
+
+            await this.supabase.rpc('worker_record_outbound_message', {
+              p_conversation_id: conversationId,
+              p_wa_message_id: mediaData?.messageId || '',
+              p_content: logContent,
+              p_sender_type: 'agent',
+              p_worker_secret: workerSecret,
+            });
+
+            await this.logExecution(
+              agent.workspace_id,
+              agentId,
+              'info',
+              'alternative_product_image_dispatched',
+              `Photo du produit alternatif disponible « ${cleanTitle} » (stock: ${altProd.stock_quantity ?? 'dispo'}) transmise au client.`
+            );
+          } else {
+            console.warn(`[AI-Runtime] Échec envoi média produit alternatif: HTTP ${mediaRes.status}`);
+          }
+        } catch (mediaErr: any) {
+          console.error(`[AI-Runtime] Erreur transmission image produit alternatif:`, mediaErr?.message);
+        }
+      }
+    }
 
     // 11. Persister l'état de compréhension vocale, la langue et la clarification multi-tour
     const finalComprehension =
