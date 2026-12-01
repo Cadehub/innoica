@@ -6,13 +6,12 @@
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion,
-  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   downloadMediaMessage,
   Browsers,
   WASocket,
   proto,
+  type CacheStore,
 } from '@whiskeysockets/baileys';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -20,6 +19,31 @@ import crypto from 'node:crypto';
 import pino from 'pino';
 import { normalizePhoneNumberForBaileys } from '@innoica/shared';
 import { createWorkerSupabaseClient } from '@innoica/database';
+
+function createBoundedMemoryCacheStore(maxEntries = 5000): CacheStore {
+  const store = new Map<string, unknown>();
+  return {
+    get<T>(key: string): T | undefined {
+      return store.get(key) as T | undefined;
+    },
+    set<T>(key: string, value: T): void {
+      if (!store.has(key) && store.size >= maxEntries) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey !== undefined) store.delete(oldestKey);
+      }
+      store.set(key, value);
+    },
+    del(key: string): void {
+      store.delete(key);
+    },
+    flushAll(): void {
+      store.clear();
+    },
+    close(): void {
+      store.clear();
+    },
+  };
+}
 
 export interface ActiveSession {
   agentId: string;
@@ -30,9 +54,10 @@ export interface ActiveSession {
   pairingCodeExpiresAt?: Date;
   retryCount: number;
   lastActivityAt?: number;
+  receivedPendingNotifications?: boolean;
   reconnectTimer?: NodeJS.Timeout;
   watchdogTimer?: NodeJS.Timeout;
-  presenceTimer?: NodeJS.Timeout;
+  offlineStallTimer?: NodeJS.Timeout;
 }
 
 export class WhatsAppSessionManager {
@@ -41,6 +66,8 @@ export class WhatsAppSessionManager {
   private processedIncomingMessageIds = new Set<string>();
   private messageStore = new Map<string, proto.IMessage>();
   private groupMetadataCache = new Map<string, { data: any; expiresAt: number }>();
+  private msgRetryCounterCache: CacheStore = createBoundedMemoryCacheStore(5000);
+  private lastOfflineStallReconnectAt = new Map<string, number>();
   private chatQueues = new Map<string, Promise<void>>();
   private baseSessionDir: string;
   private logger: pino.Logger;
@@ -72,7 +99,8 @@ export class WhatsAppSessionManager {
     if (!jid) return true;
     return (
       jid === 'status@broadcast' ||
-      jid.endsWith('@broadcast')
+      jid.endsWith('@broadcast') ||
+      jid.endsWith('@newsletter')
     );
   }
 
@@ -134,9 +162,9 @@ export class WhatsAppSessionManager {
       clearInterval(session.watchdogTimer);
       session.watchdogTimer = undefined;
     }
-    if (session.presenceTimer) {
-      clearInterval(session.presenceTimer);
-      session.presenceTimer = undefined;
+    if (session.offlineStallTimer) {
+      clearTimeout(session.offlineStallTimer);
+      session.offlineStallTimer = undefined;
     }
   }
 
@@ -160,24 +188,6 @@ export class WhatsAppSessionManager {
       clearInterval(session.watchdogTimer);
       session.watchdogTimer = undefined;
     }
-    if (session.presenceTimer) {
-      clearInterval(session.presenceTimer);
-      session.presenceTimer = undefined;
-    }
-
-    // Heartbeat de présence active toutes les 12 secondes pour maintenir la session éveillée et réceptive sur Meta
-    session.presenceTimer = setInterval(async () => {
-      const cur = this.sessions.get(agentId);
-      if (!cur || cur.sock !== sock || cur.status !== 'connected') {
-        if (session.presenceTimer) clearInterval(session.presenceTimer);
-        return;
-      }
-      try {
-        await sock.sendPresenceUpdate('available');
-      } catch (err: any) {
-        this.logger.debug(`[WA-Worker] Présence keepalive error (${err?.message})`);
-      }
-    }, 12000);
 
     let consecutiveFailures = 0;
 
@@ -196,13 +206,6 @@ export class WhatsAppSessionManager {
         return;
       }
 
-      // 1. Déclaration active de présence 24/7 sur le protocole WhatsApp (évite l'état dormant/idle Meta la nuit)
-      try {
-        await sock.sendPresenceUpdate('available');
-      } catch (err: any) {
-        this.logger.debug(`[WA-Worker] Watchdog rafraîchissement présence 'available' (${err?.message})`);
-      }
-
       // Si des messages récents ont été reçus/envoyés dans les 60s, la session est vivante
       if (Date.now() - (current.lastActivityAt ?? 0) < 60000) {
         consecutiveFailures = 0;
@@ -211,7 +214,7 @@ export class WhatsAppSessionManager {
 
       try {
         await Promise.race([
-          sock.query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' }, content: [] }),
+          sock.query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' }, content: [{ tag: 'ping', attrs: {} }] }),
           new Promise((_, reject) => setTimeout(() => reject(new Error('iq_ping_timeout')), 30000)),
         ]);
         consecutiveFailures = 0;
@@ -293,16 +296,8 @@ export class WhatsAppSessionManager {
     await fs.mkdir(sessionDir, { recursive: true });
 
     const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
-    let version: [number, number, number];
-    try {
-      const waWeb = await fetchLatestWaWebVersion({});
-      version = waWeb.version;
-    } catch {
-      const fallback = await fetchLatestBaileysVersion();
-      version = fallback.version;
-    }
 
-    this.logger.info(`[WA-Worker] Initialisation socket pour agent ${agentId} (Baileys v${version.join('.')})`);
+    this.logger.info(`[WA-Worker] Initialisation socket pour agent ${agentId} (Baileys default protocol version)`);
 
     const baileysLogger = pino({
       level: process.env.BAILEYS_LOG_LEVEL || 'info',
@@ -315,23 +310,45 @@ export class WhatsAppSessionManager {
         : state.keys;
 
     const sock: WASocket = createSocket({
-      version,
       auth: {
         creds: state.creds,
         keys: cacheableKeys,
       },
-      printQRInTerminal: false, // INTERDICTION ABSOLUE DU QR
       logger: baileysLogger,
       browser: browserConfig,
-      markOnlineOnConnect: true,
+      markOnlineOnConnect: false,
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
-      syncFullHistory: true,
+      syncFullHistory: false,
       generateHighQualityLinkPreview: true,
+      msgRetryCounterCache: this.msgRetryCounterCache,
+      maxMsgRetryCount: 5,
       shouldIgnoreJid: (jid: string) => this.shouldIgnoreRemoteJid(jid),
       cachedGroupMetadata: async (jid: string) => this.getCachedGroupMetadata(agentId, jid),
       getMessage: async (key: proto.IMessageKey) => (key.id ? this.messageStore.get(key.id) : undefined),
     });
+
+    // FIX CRITIQUE Baileys Issue #2858 : acquitter immédiatement les stanzas <status> (CB:status)
+    // Sans cet ACK, WhatsApp envoie <stream:error><ack class="status" .../></stream:error> et fige toute livraison entrante.
+    try {
+      (sock as any).ws?.on?.('CB:status', async (node: any) => {
+        const a = node?.attrs || {};
+        this.logger.info(
+          `[WA-Raw] CB:status agent=${agentId} from=${a.from || ''} participant=${a.participant || ''} id=${a.id || ''} type=${a.type || ''}`
+        );
+        try {
+          if (typeof (sock as any).sendMessageAck === 'function') {
+            await (sock as any).sendMessageAck(node);
+          }
+        } catch (ackErr: any) {
+          this.logger.warn(
+            `[WA-Raw] Échec ACK CB:status agent=${agentId} id=${a.id || ''}: ${ackErr?.message || String(ackErr)}`
+          );
+        }
+      });
+    } catch {
+      // Ignorer si ws non attaché dans un environnement mocké
+    }
 
     const activeSession: ActiveSession = {
       agentId,
@@ -342,6 +359,7 @@ export class WhatsAppSessionManager {
       status: state.creds.registered ? 'connected' : 'pairing',
       retryCount: existing?.retryCount ?? 0,
       lastActivityAt: Date.now(),
+      receivedPendingNotifications: false,
     };
     this.sessions.set(agentId, activeSession);
 
@@ -394,6 +412,14 @@ export class WhatsAppSessionManager {
         );
       }
 
+      if (receivedPendingNotifications === true) {
+        activeSession.receivedPendingNotifications = true;
+        if (activeSession.offlineStallTimer) {
+          clearTimeout(activeSession.offlineStallTimer);
+          activeSession.offlineStallTimer = undefined;
+        }
+      }
+
       if (qr && resolveReady) {
         resolveReady();
         resolveReady = null;
@@ -433,19 +459,35 @@ export class WhatsAppSessionManager {
         activeSession.retryCount = 0;
         activeSession.lastActivityAt = Date.now();
         this.startSessionWatchdog(agentId, sock);
-        await this.updateDbConnectionStatus(agentId, 'connected');
 
-        // Déclaration active de présence 'available' pour indiquer à WhatsApp que le client est en ligne
-        try {
-          if (!sock.user?.name && (state.creds.me as any)?.name) {
-            if (!sock.user) sock.user = { id: state.creds.me?.id || `${cleanNumber}@s.whatsapp.net`, name: (state.creds.me as any).name };
-            else sock.user.name = (state.creds.me as any).name;
+        // Détecteur de blocage du handshake hors-ligne (receivedPendingNotifications bloqué à false > 60s)
+        if (!activeSession.receivedPendingNotifications) {
+          if (activeSession.offlineStallTimer) {
+            clearTimeout(activeSession.offlineStallTimer);
           }
-          await sock.sendPresenceUpdate('available');
-          this.logger.info(`[WA-Worker] Statut de présence 'available' envoyé avec succès pour agent ${agentId}`);
-        } catch (err: any) {
-          this.logger.warn(`[WA-Worker] Envoi présence 'available' non bloquant agent ${agentId}: ${err?.message}`);
+          activeSession.offlineStallTimer = setTimeout(() => {
+            activeSession.offlineStallTimer = undefined;
+            const current = this.sessions.get(agentId);
+            if (!current || current.sock !== sock || current.status !== 'connected') return;
+            if (current.receivedPendingNotifications) return;
+
+            const lastStallAt = this.lastOfflineStallReconnectAt.get(agentId) ?? 0;
+            const cooldownMs = 5 * 60 * 1000;
+            if (Date.now() - lastStallAt >= cooldownMs) {
+              this.logger.warn(
+                `[WA-Worker] Offline-handshake stall détecté pour agent ${agentId} (receivedPendingNotifications=false après 60s). Reconnexion contrôlée...`
+              );
+              this.lastOfflineStallReconnectAt.set(agentId, Date.now());
+              this.forceReconnect(agentId, sock, 'offline_handshake_stall');
+            } else {
+              this.logger.warn(
+                `[WA-Worker] Offline-handshake stall persistant pour agent ${agentId} (receivedPendingNotifications=false après 60s, reconnexion différée par anti-boucle).`
+              );
+            }
+          }, 60000);
         }
+
+        await this.updateDbConnectionStatus(agentId, 'connected');
       }
     });
 
@@ -463,6 +505,15 @@ export class WhatsAppSessionManager {
         const jid = msg.key?.remoteJid || '';
         let altJid = (msg.key as any)?.remoteJidAlt || '';
         const msgId = msg.key?.id || '';
+
+        // Ne JAMAIS ajouter un stub non déchiffré (ex: CIPHERTEXT sans msg.message) au cache de dédoublonnage,
+        // sinon le message déchiffré reçu après retry (même msg.key.id) serait ignoré à tort !
+        if (!msg.message) {
+          this.logger.info(
+            `[WA-Worker] Stub sans contenu ignoré sans dédoublonnage: msgId=${msgId} stubType=${String(msg.messageStubType ?? '')} jid=${jid} agent=${agentId}`
+          );
+          continue;
+        }
 
         // Dédoublonnage mémoire immédiat contre les rafales d'événements Baileys
         if (msgId) {
@@ -586,6 +637,7 @@ export class WhatsAppSessionManager {
         for (const msg of recentInboundMessages) {
           const jid = msg.key?.remoteJid || '';
           const msgId = msg.key?.id || '';
+          if (!msg.message) continue;
           if (this.shouldIgnoreRemoteJid(jid)) continue;
           if (msgId && this.sentMessageIds.has(msgId)) continue;
           if (msgId) {
@@ -1121,7 +1173,7 @@ export class WhatsAppSessionManager {
     const startedAt = Date.now();
     try {
       await Promise.race([
-        session.sock.query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' }, content: [] }),
+        session.sock.query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' }, content: [{ tag: 'ping', attrs: {} }] }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('iq_ping_timeout')), 8000)),
       ]);
       session.lastActivityAt = Date.now();

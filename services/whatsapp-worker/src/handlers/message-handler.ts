@@ -210,6 +210,23 @@ export class WhatsAppMessageHandler {
     }
   }
 
+  private async withComposingPresence<T>(
+    agentId: string,
+    destinationJid: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    if (this.presenceSender && destinationJid) {
+      this.presenceSender(agentId, destinationJid, 'composing').catch(() => {});
+    }
+    try {
+      return await fn();
+    } finally {
+      if (this.presenceSender && destinationJid) {
+        this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
+      }
+    }
+  }
+
   public async handleIncomingMessage(
     agentId: string,
     msg: proto.IWebMessageInfo,
@@ -272,81 +289,55 @@ export class WhatsAppMessageHandler {
     // pour s'afficher dans son fil de discussion actif sur son téléphone !
     const destinationJid = rawJid;
 
-    // Indiquer immédiatement en temps réel que le bot écrit ('composing') dans le chat actif UNIQUEMENT si l'IA va répondre
-    if (!options?.skipAi && this.presenceSender && destinationJid) {
-      this.presenceSender(agentId, destinationJid, 'composing').catch(() => {});
-    }
-
     const imageDescriptor = extractImageDescriptor(msg.message);
     if (imageDescriptor) {
-      try {
-        await this.handleIncomingImageMessage({
-          agentId,
-          rawJid: destinationJid,
-          contactPhoneNumber,
-          pushName: msg.pushName || '',
-          waMessageId,
-          imageDescriptor,
-          msg,
-          skipAi: options?.skipAi,
-        });
-      } finally {
-        if (!options?.skipAi && this.presenceSender && destinationJid) {
-          this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
-        }
-      }
+      await this.handleIncomingImageMessage({
+        agentId,
+        rawJid: destinationJid,
+        contactPhoneNumber,
+        pushName: msg.pushName || '',
+        waMessageId,
+        imageDescriptor,
+        msg,
+        skipAi: options?.skipAi,
+      });
       return;
     }
 
     const unwrappedMsg = unwrapProtoMessage(msg.message);
     const docMessage = unwrappedMsg?.documentMessage;
     if (docMessage) {
-      try {
-        await this.handleIncomingDocumentMessage({
-          agentId,
-          rawJid: destinationJid,
-          contactPhoneNumber,
-          pushName: msg.pushName || '',
-          waMessageId,
-          docMessage,
-          msg,
-          skipAi: options?.skipAi,
-        });
-      } finally {
-        if (!options?.skipAi && this.presenceSender && destinationJid) {
-          this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
-        }
-      }
+      await this.handleIncomingDocumentMessage({
+        agentId,
+        rawJid: destinationJid,
+        contactPhoneNumber,
+        pushName: msg.pushName || '',
+        waMessageId,
+        docMessage,
+        msg,
+        skipAi: options?.skipAi,
+      });
       return;
     }
 
     const textContent = this.extractMessageText(msg.message);
     const quotedMessageId = (unwrappedMsg as any)?.extendedTextMessage?.contextInfo?.stanzaId as string | undefined;
     if (textContent.trim()) {
-      try {
-        await this.handleIncomingTextMessage({
-          agentId,
-          rawJid: destinationJid,
-          contactPhoneNumber,
-          pushName: msg.pushName || '',
-          waMessageId,
-          textContent,
-          quotedMessageId,
-          skipAi: options?.skipAi,
-        });
-      } finally {
-        if (!options?.skipAi && this.presenceSender && destinationJid) {
-          this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
-        }
-      }
+      await this.handleIncomingTextMessage({
+        agentId,
+        rawJid: destinationJid,
+        contactPhoneNumber,
+        pushName: msg.pushName || '',
+        waMessageId,
+        textContent,
+        quotedMessageId,
+        skipAi: options?.skipAi,
+      });
       return;
     }
 
     const audioDescriptor = extractAudioDescriptor(msg.message);
     if (!audioDescriptor) {
-      if (!options?.skipAi && this.presenceSender && destinationJid) {
-        this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
-      }
       const unwrappedKeys = Object.keys(unwrapProtoMessage(msg.message) || {});
       console.info(
         `[Message-Handler] Message non-texte/non-audio/non-image ignoré de ${rawJid} keys=[${unwrappedKeys.join(',')}]`
@@ -354,22 +345,16 @@ export class WhatsAppMessageHandler {
       return;
     }
 
-    try {
-      await this.handleIncomingAudioMessage({
-        agentId,
-        msg,
-        rawJid: destinationJid,
-        contactPhoneNumber,
-        pushName: msg.pushName || '',
-        waMessageId,
-        audioDescriptor,
-        skipAi: options?.skipAi,
-      });
-    } finally {
-      if (!options?.skipAi && this.presenceSender && destinationJid) {
-        this.presenceSender(agentId, destinationJid, 'paused').catch(() => {});
-      }
-    }
+    await this.handleIncomingAudioMessage({
+      agentId,
+      msg,
+      rawJid: destinationJid,
+      contactPhoneNumber,
+      pushName: msg.pushName || '',
+      waMessageId,
+      audioDescriptor,
+      skipAi: options?.skipAi,
+    });
   }
 
   private async handleIncomingTextMessage(params: {
@@ -494,19 +479,21 @@ export class WhatsAppMessageHandler {
       }
     }
 
-    await this.dispatchToAiRuntime(
-      {
-        agentId: params.agentId,
-        conversationId,
-        contactPhoneNumber: params.contactPhoneNumber,
-        replyJid: params.rawJid,
-        incomingMessage: params.textContent,
-        incomingMessageType: 'text',
-        idempotencyKey,
-        quotedMessageId: params.waMessageId,
-      },
-      workspaceId
-    );
+    await this.withComposingPresence(params.agentId, params.rawJid, async () => {
+      await this.dispatchToAiRuntime(
+        {
+          agentId: params.agentId,
+          conversationId,
+          contactPhoneNumber: params.contactPhoneNumber,
+          replyJid: params.rawJid,
+          incomingMessage: params.textContent,
+          incomingMessageType: 'text',
+          idempotencyKey,
+          quotedMessageId: params.waMessageId,
+        },
+        workspaceId
+      );
+    });
   }
 
   private async handleIncomingImageMessage(params: {
@@ -586,140 +573,142 @@ export class WhatsAppMessageHandler {
       return;
     }
 
-    let imageBuffer: Buffer | null = null;
-    try {
-      const preCheck = validateImageMetadataBeforeDownload(params.imageDescriptor);
-      if (!preCheck.valid) {
-        console.warn(`[Message-Handler] Métadonnées image invalides: ${preCheck.errorCode}`);
-        await this.dispatchToAiRuntime(
-          {
-            agentId: params.agentId,
-            conversationId,
-            contactPhoneNumber: params.contactPhoneNumber,
-            replyJid: params.rawJid,
-            incomingMessage: params.imageDescriptor.caption || '',
-            incomingMessageType: 'image',
-            imageContext: {
-              mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
-              isCorrupted: true,
-              caption: params.imageDescriptor.caption || undefined,
-            },
-            idempotencyKey,
-          },
-          workspaceId
-        );
-        return;
-      }
-
-      imageBuffer = await this.mediaDownloader(params.agentId, params.msg);
-      if (!imageBuffer || imageBuffer.length === 0 || imageBuffer.length > MAX_IMAGE_BYTES) {
-        console.warn('[Message-Handler] Image téléchargée vide ou trop volumineuse');
-        await this.dispatchToAiRuntime(
-          {
-            agentId: params.agentId,
-            conversationId,
-            contactPhoneNumber: params.contactPhoneNumber,
-            replyJid: params.rawJid,
-            incomingMessage: params.imageDescriptor.caption || '',
-            incomingMessageType: 'image',
-            imageContext: {
-              mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
-              isCorrupted: true,
-              caption: params.imageDescriptor.caption || undefined,
-            },
-            idempotencyKey,
-          },
-          workspaceId
-        );
-        return;
-      }
-
-      const detectedFormat = inspectImageMagicBytes(imageBuffer);
-      if (!detectedFormat) {
-        console.warn('[Message-Handler] Format image corrompu ou magic bytes non reconnus');
-        await this.dispatchToAiRuntime(
-          {
-            agentId: params.agentId,
-            conversationId,
-            contactPhoneNumber: params.contactPhoneNumber,
-            replyJid: params.rawJid,
-            incomingMessage: params.imageDescriptor.caption || '',
-            incomingMessageType: 'image',
-            imageContext: {
-              mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
-              isCorrupted: true,
-              caption: params.imageDescriptor.caption || undefined,
-            },
-            idempotencyKey,
-          },
-          workspaceId
-        );
-        return;
-      }
-
-      const mimeType = detectedFormat === 'jpeg' ? 'image/jpeg' : detectedFormat === 'png' ? 'image/png' : 'image/webp';
-      const base64Data = imageBuffer.toString('base64');
-
-      if (typeof this.supabase?.from === 'function' && imageBuffer.length <= 1048576 && messageId) {
-        try {
-          await this.supabase
-            .from('messages')
-            .update({
-              image_metadata: {
-                ...initialMeta,
-                mimeType,
-                dataUrl: `data:${mimeType};base64,${base64Data}`,
+    await this.withComposingPresence(params.agentId, params.rawJid, async () => {
+      let imageBuffer: Buffer | null = null;
+      try {
+        const preCheck = validateImageMetadataBeforeDownload(params.imageDescriptor);
+        if (!preCheck.valid) {
+          console.warn(`[Message-Handler] Métadonnées image invalides: ${preCheck.errorCode}`);
+          await this.dispatchToAiRuntime(
+            {
+              agentId: params.agentId,
+              conversationId,
+              contactPhoneNumber: params.contactPhoneNumber,
+              replyJid: params.rawJid,
+              incomingMessage: params.imageDescriptor.caption || '',
+              incomingMessageType: 'image',
+              imageContext: {
+                mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
+                isCorrupted: true,
+                caption: params.imageDescriptor.caption || undefined,
               },
-            })
-            .eq('id', messageId);
-        } catch {
-          // ignore
+              idempotencyKey,
+            },
+            workspaceId
+          );
+          return;
+        }
+
+        imageBuffer = await this.mediaDownloader!(params.agentId, params.msg);
+        if (!imageBuffer || imageBuffer.length === 0 || imageBuffer.length > MAX_IMAGE_BYTES) {
+          console.warn('[Message-Handler] Image téléchargée vide ou trop volumineuse');
+          await this.dispatchToAiRuntime(
+            {
+              agentId: params.agentId,
+              conversationId,
+              contactPhoneNumber: params.contactPhoneNumber,
+              replyJid: params.rawJid,
+              incomingMessage: params.imageDescriptor.caption || '',
+              incomingMessageType: 'image',
+              imageContext: {
+                mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
+                isCorrupted: true,
+                caption: params.imageDescriptor.caption || undefined,
+              },
+              idempotencyKey,
+            },
+            workspaceId
+          );
+          return;
+        }
+
+        const detectedFormat = inspectImageMagicBytes(imageBuffer);
+        if (!detectedFormat) {
+          console.warn('[Message-Handler] Format image corrompu ou magic bytes non reconnus');
+          await this.dispatchToAiRuntime(
+            {
+              agentId: params.agentId,
+              conversationId,
+              contactPhoneNumber: params.contactPhoneNumber,
+              replyJid: params.rawJid,
+              incomingMessage: params.imageDescriptor.caption || '',
+              incomingMessageType: 'image',
+              imageContext: {
+                mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
+                isCorrupted: true,
+                caption: params.imageDescriptor.caption || undefined,
+              },
+              idempotencyKey,
+            },
+            workspaceId
+          );
+          return;
+        }
+
+        const mimeType = detectedFormat === 'jpeg' ? 'image/jpeg' : detectedFormat === 'png' ? 'image/png' : 'image/webp';
+        const base64Data = imageBuffer.toString('base64');
+
+        if (typeof this.supabase?.from === 'function' && imageBuffer.length <= 1048576 && messageId) {
+          try {
+            await this.supabase
+              .from('messages')
+              .update({
+                image_metadata: {
+                  ...initialMeta,
+                  mimeType,
+                  dataUrl: `data:${mimeType};base64,${base64Data}`,
+                },
+              })
+              .eq('id', messageId);
+          } catch {
+            // ignore
+          }
+        }
+
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: params.imageDescriptor.caption || '',
+            incomingMessageType: 'image',
+            imageContext: {
+              mimeType,
+              base64Data,
+              caption: params.imageDescriptor.caption || undefined,
+            },
+            idempotencyKey,
+            quotedMessageId: params.waMessageId,
+          },
+          workspaceId
+        );
+      } catch (imgErr: any) {
+        console.error('[Message-Handler] Échec du téléchargement/traitement de l\'image:', imgErr);
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: params.imageDescriptor.caption || '',
+            incomingMessageType: 'image',
+            imageContext: {
+              mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
+              isCorrupted: true,
+              caption: params.imageDescriptor.caption || undefined,
+            },
+            idempotencyKey,
+          },
+          workspaceId
+        );
+      } finally {
+        if (imageBuffer) {
+          imageBuffer.fill(0);
+          imageBuffer = null;
         }
       }
-
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: params.imageDescriptor.caption || '',
-          incomingMessageType: 'image',
-          imageContext: {
-            mimeType,
-            base64Data,
-            caption: params.imageDescriptor.caption || undefined,
-          },
-          idempotencyKey,
-          quotedMessageId: params.waMessageId,
-        },
-        workspaceId
-      );
-    } catch (imgErr: any) {
-      console.error('[Message-Handler] Échec du téléchargement/traitement de l\'image:', imgErr);
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: params.imageDescriptor.caption || '',
-          incomingMessageType: 'image',
-          imageContext: {
-            mimeType: params.imageDescriptor.mimeType || 'image/jpeg',
-            isCorrupted: true,
-            caption: params.imageDescriptor.caption || undefined,
-          },
-          idempotencyKey,
-        },
-        workspaceId
-      );
-    } finally {
-      if (imageBuffer) {
-        imageBuffer.fill(0);
-        imageBuffer = null;
-      }
-    }
+    });
   }
 
   private async handleIncomingDocumentMessage(params: {
@@ -776,89 +765,91 @@ export class WhatsAppMessageHandler {
       return;
     }
 
-    let docBuffer: Buffer | null = null;
-    try {
-      docBuffer = await this.mediaDownloader(params.agentId, params.msg);
-      if (!docBuffer || docBuffer.length === 0) {
-        throw new Error('Buffer de document vide');
-      }
+    await this.withComposingPresence(params.agentId, params.rawJid, async () => {
+      let docBuffer: Buffer | null = null;
+      try {
+        docBuffer = await this.mediaDownloader!(params.agentId, params.msg);
+        if (!docBuffer || docBuffer.length === 0) {
+          throw new Error('Buffer de document vide');
+        }
 
-      const extraction = await this.documentService.extractDocumentContent(docBuffer, fileName, mimeType);
+        const extraction = await this.documentService.extractDocumentContent(docBuffer, fileName, mimeType);
 
-      if (typeof this.supabase?.from === 'function' && messageId && docBuffer) {
-        try {
-          await this.supabase
-            .from('messages')
-            .update({
-              document_metadata: {
-                fileName,
-                mimeType,
-                fileSizeBytes: docBuffer.length,
-                format: extraction.format,
-                pageCount: extraction.pageCount,
-                processingStatus: 'completed',
-                dataUrl: docBuffer.length <= 2097152 ? `data:${mimeType};base64,${docBuffer.toString('base64')}` : null,
-              },
-            })
-            .eq('id', messageId);
-        } catch {
-          // ignore
+        if (typeof this.supabase?.from === 'function' && messageId && docBuffer) {
+          try {
+            await this.supabase
+              .from('messages')
+              .update({
+                document_metadata: {
+                  fileName,
+                  mimeType,
+                  fileSizeBytes: docBuffer.length,
+                  format: extraction.format,
+                  pageCount: extraction.pageCount,
+                  processingStatus: 'completed',
+                  dataUrl: docBuffer.length <= 2097152 ? `data:${mimeType};base64,${docBuffer.toString('base64')}` : null,
+                },
+              })
+              .eq('id', messageId);
+          } catch {
+            // ignore
+          }
+        }
+
+        const idempotencyKey = `doc:${params.waMessageId || messageId || Date.now()}`;
+
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: caption,
+            incomingMessageType: 'document',
+            documentContext: {
+              fileName,
+              mimeType,
+              fileSizeBytes: docBuffer.length,
+              format: extraction.format,
+              extractedText: extraction.text,
+              summary: extraction.summary,
+              isStandalone: !caption.trim(),
+            },
+            idempotencyKey,
+            quotedMessageId: params.waMessageId,
+          },
+          workspaceId
+        );
+      } catch (docErr: any) {
+        console.error('[Message-Handler] Erreur traitement document:', docErr);
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: caption,
+            incomingMessageType: 'document',
+            documentContext: {
+              fileName,
+              mimeType,
+              fileSizeBytes: fileLength,
+              format: 'unknown',
+              extractedText: '',
+              summary: `Erreur de traitement du fichier (${docErr.message})`,
+              isStandalone: !caption.trim(),
+            },
+            idempotencyKey: `doc:${params.waMessageId || messageId || Date.now()}`,
+          },
+          workspaceId
+        );
+      } finally {
+        if (docBuffer) {
+          docBuffer.fill(0);
+          docBuffer = null;
         }
       }
-
-      const idempotencyKey = `doc:${params.waMessageId || messageId || Date.now()}`;
-
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: caption,
-          incomingMessageType: 'document',
-          documentContext: {
-            fileName,
-            mimeType,
-            fileSizeBytes: docBuffer.length,
-            format: extraction.format,
-            extractedText: extraction.text,
-            summary: extraction.summary,
-            isStandalone: !caption.trim(),
-          },
-          idempotencyKey,
-          quotedMessageId: params.waMessageId,
-        },
-        workspaceId
-      );
-    } catch (docErr: any) {
-      console.error('[Message-Handler] Erreur traitement document:', docErr);
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: caption,
-          incomingMessageType: 'document',
-          documentContext: {
-            fileName,
-            mimeType,
-            fileSizeBytes: fileLength,
-            format: 'unknown',
-            extractedText: '',
-            summary: `Erreur de traitement du fichier (${docErr.message})`,
-            isStandalone: !caption.trim(),
-          },
-          idempotencyKey: `doc:${params.waMessageId || messageId || Date.now()}`,
-        },
-        workspaceId
-      );
-    } finally {
-      if (docBuffer) {
-        docBuffer.fill(0);
-        docBuffer = null;
-      }
-    }
+    });
   }
 
   private async handleIncomingAudioMessage(params: {
@@ -951,30 +942,32 @@ export class WhatsAppMessageHandler {
     // 2. RÈGLE COMMERCIALE ABSOLUE : Free => aucun téléchargement audio, aucun appel Whisper, réponse texte stricte
     if (!hasVoiceUnderstanding) {
       console.info(`[Message-Handler] Vocal bloqué sur plan Free (conv=${conversationId}). Aucun média téléchargé.`);
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: '',
-          incomingMessageType: 'audio',
-          idempotencyKey,
-          voiceContext: {
-            messageId,
-            waMessageId: params.waMessageId,
-            entitlementBlocked: true,
-            preferredLanguage: preferredLanguage || agentLanguage || 'fr',
-            voiceMetadata: {
-              ...initialMeta,
-              processingStatus: 'blocked_free',
-              comprehensionStatus: 'insufficient',
-              blockedReason: 'free_plan',
+      await this.withComposingPresence(params.agentId, params.rawJid, async () => {
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: '',
+            incomingMessageType: 'audio',
+            idempotencyKey,
+            voiceContext: {
+              messageId,
+              waMessageId: params.waMessageId,
+              entitlementBlocked: true,
+              preferredLanguage: preferredLanguage || agentLanguage || 'fr',
+              voiceMetadata: {
+                ...initialMeta,
+                processingStatus: 'blocked_free',
+                comprehensionStatus: 'insufficient',
+                blockedReason: 'free_plan',
+              },
             },
           },
-        },
-        workspaceId
-      );
+          workspaceId
+        );
+      });
       return;
     }
 
@@ -990,48 +983,7 @@ export class WhatsAppMessageHandler {
         errorCode: preCheck.errorCode,
       };
       await this.persistVoiceFailure(workspaceId, params.agentId, conversationId, messageId, params.waMessageId, failMeta, preCheck.errorCode);
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: '',
-          incomingMessageType: 'audio',
-          idempotencyKey,
-          voiceContext: {
-            messageId,
-            waMessageId: params.waMessageId,
-            entitlementBlocked: false,
-            preferredLanguage: preferredLanguage || agentLanguage || 'fr',
-            voiceMetadata: failMeta,
-          },
-        },
-        workspaceId
-      );
-      return;
-    }
-
-    if (!this.mediaDownloader) {
-      console.error('[Message-Handler] mediaDownloader indisponible pour télécharger le vocal.');
-      return;
-    }
-
-    // 4. Téléchargement en mémoire uniquement + nettoyage garanti dans finally
-    let audioBuffer: Buffer | null = null;
-    try {
-      audioBuffer = await this.mediaDownloader(params.agentId, params.msg);
-      if (!audioBuffer || audioBuffer.length === 0 || audioBuffer.length > MAX_VOICE_BYTES || !inspectAudioMagicBytes(audioBuffer)) {
-        const invalidMeta: VoiceMessageMetadata = {
-          ...initialMeta,
-          fileSizeBytes: audioBuffer ? audioBuffer.length : 0,
-          processingStatus: 'failed',
-          qualityCategory: 'unsupported',
-          comprehensionStatus: 'insufficient',
-          blockedReason: 'unsupported',
-          errorCode: 'invalid_or_corrupted_audio',
-        };
-        await this.persistVoiceFailure(workspaceId, params.agentId, conversationId, messageId, params.waMessageId, invalidMeta, 'invalid_or_corrupted_audio');
+      await this.withComposingPresence(params.agentId, params.rawJid, async () => {
         await this.dispatchToAiRuntime(
           {
             agentId: params.agentId,
@@ -1046,125 +998,170 @@ export class WhatsAppMessageHandler {
               waMessageId: params.waMessageId,
               entitlementBlocked: false,
               preferredLanguage: preferredLanguage || agentLanguage || 'fr',
-              voiceMetadata: invalidMeta,
+              voiceMetadata: failMeta,
             },
           },
           workspaceId
         );
-        return;
-      }
-
-      const speechRes = await requestSpeechTranscription({
-        speechWorkerEndpoint: this.speechWorkerEndpoint,
-        audioBuffer,
-        claimedMime: params.audioDescriptor.mimeType,
-        correlationId: messageId,
       });
+      return;
+    }
 
-      const resolvedLang =
-        speechRes.detectedLanguage === 'fr' || speechRes.detectedLanguage === 'en'
-          ? speechRes.detectedLanguage
-          : preferredLanguage || agentLanguage || 'fr';
+    if (!this.mediaDownloader) {
+      console.error('[Message-Handler] mediaDownloader indisponible pour télécharger le vocal.');
+      return;
+    }
 
-      const updatedMeta: VoiceMessageMetadata = {
-        ...initialMeta,
-        durationSeconds: speechRes.durationSeconds || initialMeta.durationSeconds,
-        fileSizeBytes: audioBuffer.length,
-        detectedLanguage: speechRes.detectedLanguage,
-        transcript: speechRes.transcript || '',
-        qualityCategory: speechRes.qualityCategory,
-        processingStatus: speechRes.ok ? 'completed' : 'failed',
-        processingMs: speechRes.processingMs || null,
-        errorCode: speechRes.errorCode || null,
-        audioDataUrl:
-          audioBuffer.length <= 2097152
-            ? `data:${params.audioDescriptor.mimeType || 'audio/ogg'};base64,${audioBuffer.toString('base64')}`
-            : null,
-      };
+    // 4. Téléchargement en mémoire uniquement + nettoyage garanti dans finally
+    await this.withComposingPresence(params.agentId, params.rawJid, async () => {
+      let audioBuffer: Buffer | null = null;
+      try {
+        audioBuffer = await this.mediaDownloader!(params.agentId, params.msg);
+        if (!audioBuffer || audioBuffer.length === 0 || audioBuffer.length > MAX_VOICE_BYTES || !inspectAudioMagicBytes(audioBuffer)) {
+          const invalidMeta: VoiceMessageMetadata = {
+            ...initialMeta,
+            fileSizeBytes: audioBuffer ? audioBuffer.length : 0,
+            processingStatus: 'failed',
+            qualityCategory: 'unsupported',
+            comprehensionStatus: 'insufficient',
+            blockedReason: 'unsupported',
+            errorCode: 'invalid_or_corrupted_audio',
+          };
+          await this.persistVoiceFailure(workspaceId, params.agentId, conversationId, messageId, params.waMessageId, invalidMeta, 'invalid_or_corrupted_audio');
+          await this.dispatchToAiRuntime(
+            {
+              agentId: params.agentId,
+              conversationId,
+              contactPhoneNumber: params.contactPhoneNumber,
+              replyJid: params.rawJid,
+              incomingMessage: '',
+              incomingMessageType: 'audio',
+              idempotencyKey,
+              voiceContext: {
+                messageId,
+                waMessageId: params.waMessageId,
+                entitlementBlocked: false,
+                preferredLanguage: preferredLanguage || agentLanguage || 'fr',
+                voiceMetadata: invalidMeta,
+              },
+            },
+            workspaceId
+          );
+          return;
+        }
 
-      const persistedContent =
-        speechRes.transcript && speechRes.transcript.trim()
-          ? speechRes.transcript.trim()
-          : placeholderContent;
+        const speechRes = await requestSpeechTranscription({
+          speechWorkerEndpoint: this.speechWorkerEndpoint,
+          audioBuffer,
+          claimedMime: params.audioDescriptor.mimeType,
+          correlationId: messageId,
+        });
 
-      await this.supabase.rpc('worker_update_voice_result', {
-        p_message_id: messageId,
-        p_conversation_id: conversationId,
-        p_wa_message_id: params.waMessageId,
-        p_workspace_id: workspaceId,
-        p_agent_id: params.agentId,
-        p_content: persistedContent,
-        p_voice_metadata: updatedMeta,
-        p_preferred_language: resolvedLang,
-        p_job_status: speechRes.ok ? 'completed' : 'failed',
-        p_processing_ms: speechRes.processingMs || null,
-        p_error_code: speechRes.errorCode || null,
-        p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
-      });
+        const resolvedLang =
+          speechRes.detectedLanguage === 'fr' || speechRes.detectedLanguage === 'en'
+            ? speechRes.detectedLanguage
+            : preferredLanguage || agentLanguage || 'fr';
 
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: speechRes.transcript || '',
-          incomingMessageType: 'audio',
-          idempotencyKey,
-          quotedMessageId: params.waMessageId,
-          voiceContext: {
-            messageId,
-            waMessageId: params.waMessageId,
-            entitlementBlocked: false,
-            preferredLanguage: resolvedLang,
-            voiceMetadata: updatedMeta,
-            speechSignals: {
-              languageProbability: speechRes.languageProbability,
-              avgLogprob: speechRes.avgLogprob ?? null,
-              noSpeechProb: speechRes.noSpeechProb ?? null,
-              speechRatio: speechRes.speechRatio ?? null,
+        const updatedMeta: VoiceMessageMetadata = {
+          ...initialMeta,
+          durationSeconds: speechRes.durationSeconds || initialMeta.durationSeconds,
+          fileSizeBytes: audioBuffer.length,
+          detectedLanguage: speechRes.detectedLanguage,
+          transcript: speechRes.transcript || '',
+          qualityCategory: speechRes.qualityCategory,
+          processingStatus: speechRes.ok ? 'completed' : 'failed',
+          processingMs: speechRes.processingMs || null,
+          errorCode: speechRes.errorCode || null,
+          audioDataUrl:
+            audioBuffer.length <= 2097152
+              ? `data:${params.audioDescriptor.mimeType || 'audio/ogg'};base64,${audioBuffer.toString('base64')}`
+              : null,
+        };
+
+        const persistedContent =
+          speechRes.transcript && speechRes.transcript.trim()
+            ? speechRes.transcript.trim()
+            : placeholderContent;
+
+        await this.supabase.rpc('worker_update_voice_result', {
+          p_message_id: messageId,
+          p_conversation_id: conversationId,
+          p_wa_message_id: params.waMessageId,
+          p_workspace_id: workspaceId,
+          p_agent_id: params.agentId,
+          p_content: persistedContent,
+          p_voice_metadata: updatedMeta,
+          p_preferred_language: resolvedLang,
+          p_job_status: speechRes.ok ? 'completed' : 'failed',
+          p_processing_ms: speechRes.processingMs || null,
+          p_error_code: speechRes.errorCode || null,
+          p_worker_secret: process.env.WORKER_INTERNAL_SECRET || null,
+        });
+
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: speechRes.transcript || '',
+            incomingMessageType: 'audio',
+            idempotencyKey,
+            quotedMessageId: params.waMessageId,
+            voiceContext: {
+              messageId,
+              waMessageId: params.waMessageId,
+              entitlementBlocked: false,
+              preferredLanguage: resolvedLang,
+              voiceMetadata: updatedMeta,
+              speechSignals: {
+                languageProbability: speechRes.languageProbability,
+                avgLogprob: speechRes.avgLogprob ?? null,
+                noSpeechProb: speechRes.noSpeechProb ?? null,
+                speechRatio: speechRes.speechRatio ?? null,
+              },
             },
           },
-        },
-        workspaceId
-      );
-    } catch (err) {
-      const errCode = err instanceof Error ? err.message.slice(0, 80) : 'audio_processing_error';
-      console.error(`[Message-Handler] Échec traitement vocal (msg=${messageId}):`, errCode);
-      const errMeta: VoiceMessageMetadata = {
-        ...initialMeta,
-        processingStatus: 'failed',
-        qualityCategory: 'processing_error',
-        comprehensionStatus: 'insufficient',
-        blockedReason: 'processing_error',
-        errorCode: 'speech_processing_error',
-      };
-      await this.persistVoiceFailure(workspaceId, params.agentId, conversationId, messageId, params.waMessageId, errMeta, 'speech_processing_error');
-      await this.dispatchToAiRuntime(
-        {
-          agentId: params.agentId,
-          conversationId,
-          contactPhoneNumber: params.contactPhoneNumber,
-          replyJid: params.rawJid,
-          incomingMessage: '',
-          incomingMessageType: 'audio',
-          idempotencyKey,
-          voiceContext: {
-            messageId,
-            waMessageId: params.waMessageId,
-            entitlementBlocked: false,
-            preferredLanguage: preferredLanguage || agentLanguage || 'fr',
-            voiceMetadata: errMeta,
+          workspaceId
+        );
+      } catch (err) {
+        const errCode = err instanceof Error ? err.message.slice(0, 80) : 'audio_processing_error';
+        console.error(`[Message-Handler] Échec traitement vocal (msg=${messageId}):`, errCode);
+        const errMeta: VoiceMessageMetadata = {
+          ...initialMeta,
+          processingStatus: 'failed',
+          qualityCategory: 'processing_error',
+          comprehensionStatus: 'insufficient',
+          blockedReason: 'processing_error',
+          errorCode: 'speech_processing_error',
+        };
+        await this.persistVoiceFailure(workspaceId, params.agentId, conversationId, messageId, params.waMessageId, errMeta, 'speech_processing_error');
+        await this.dispatchToAiRuntime(
+          {
+            agentId: params.agentId,
+            conversationId,
+            contactPhoneNumber: params.contactPhoneNumber,
+            replyJid: params.rawJid,
+            incomingMessage: '',
+            incomingMessageType: 'audio',
+            idempotencyKey,
+            voiceContext: {
+              messageId,
+              waMessageId: params.waMessageId,
+              entitlementBlocked: false,
+              preferredLanguage: preferredLanguage || agentLanguage || 'fr',
+              voiceMetadata: errMeta,
+            },
           },
-        },
-        workspaceId
-      );
-    } finally {
-      if (audioBuffer) {
-        audioBuffer.fill(0);
-        audioBuffer = null;
+          workspaceId
+        );
+      } finally {
+        if (audioBuffer) {
+          audioBuffer.fill(0);
+          audioBuffer = null;
+        }
       }
-    }
+    });
   }
 
   private async persistVoiceFailure(
@@ -1209,11 +1206,13 @@ export class WhatsAppMessageHandler {
 
     if (configErr) {
       console.warn(`[WA-Worker] Erreur worker_get_group_config pour groupe ${groupJid}:`, configErr.message);
+      return;
     }
 
-    // Si le groupe est explicitement configuré et désactivé par l'utilisateur, on l'ignore
-    if (config && config.is_active === false) {
-      console.info(`[WA-Group] Groupe ${groupJid} explicitement inactif pour agent ${agentId}. Message ignoré.`);
+    // Opt-in strict : seuls les groupes explicitement configurés et actifs sont traités.
+    // Évite tout spam sur les groupes personnels/publics non configurés lors d'un flush hors-ligne.
+    if (!config || !config.is_active) {
+      console.info(`[WA-Group] Groupe ${groupJid} non configuré ou inactif pour agent ${agentId}. Message ignoré.`);
       return;
     }
 
@@ -1224,29 +1223,9 @@ export class WhatsAppMessageHandler {
       } catch {}
     }
 
-    // Configuration effective : configuration spécifique ou règles intelligentes par défaut (héritées)
-    const effectiveConfig = config || {
-      workspace_id: undefined,
-      agent_id: agentId,
-      group_jid: groupJid,
-      group_name: groupMeta?.subject || 'Groupe WhatsApp',
-      is_active: true,
-      monitor_mode: 'intelligent',
-      feature_conversational_intelligence: true,
-      feature_moderation: false,
-      feature_anti_link: false,
-      feature_image_analysis: true,
-      feature_document_analysis: true,
-      keywords: ['boost', 'goal', '/boost', '/goal'],
-      custom_instructions: '',
-      allowed_participants: [],
-      allowed_link_senders: [],
-      moderation_rules: {
-        block_unauthorized_links: false,
-        block_commercial_ads: false,
-        max_warnings: 3,
-        auto_kick: false,
-      },
+    const effectiveConfig = {
+      ...config,
+      group_name: config.group_name || groupMeta?.subject || 'Groupe WhatsApp',
     };
 
     const textContent = this.extractMessageText(msg.message);
@@ -1255,7 +1234,7 @@ export class WhatsAppMessageHandler {
 
     // Commandes slash prioritaires (/boost, /goal, /aide, /services, etc.) et détection de mots-clés
     const isSlashCommand = /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(cleanText);
-    const hasBoostOrGoal = /\b\/(?:boost|goal)\b/i.test(cleanText) || /\b(?:boost|goal)\b/i.test(lower);
+    const hasBoostOrGoal = /(?:^|\s)\/(?:boost|goal)\b/i.test(cleanText) || /\b(?:boost|goal)\b/i.test(lower);
 
     if (options?.skipAi) {
       try {
@@ -1535,38 +1514,47 @@ export class WhatsAppMessageHandler {
           return;
         }
 
-        const isNoise =
-          cleanText.length < 4 ||
-          /^(?:ok|d['’]?accord|merci|merci beaucoup|haha|hahaha|mdr|lol|super|cool|top|parfait|bien|yes|oui|non|c['’]est bon)[\s.!?,]*$/i.test(lower);
+        const allowsGreetings = /\b(?:salutations?|saluer|greetings?|greet|bonjour|bonsoir)\b/i.test(
+          effectiveConfig.custom_instructions || ''
+        );
 
-        if (isNoise) return;
-
-        // Ne jamais répondre spontanément aux simples salutations générales lancées dans le groupe
         const isCasualGreeting =
-          /^(?:bonjour|bonsoir|salut|hello|hi|hey|coucou|yo|bjr|bsr)(?:\s+(?:tout le monde|à tous|a tous|le groupe|les amis|l['’]équipe|la famille))?[\s.!?,]*$/i.test(lower);
-
-        if (isCasualGreeting) return;
-
-        const isDirectPrivateDialogue =
-          /@\d{6,}/.test(cleanText) ||
-          /^[A-Z][a-z]+,\s+(?:tu|te|toi|vous|ta|ton)/i.test(cleanText);
-
-        if (isDirectPrivateDialogue) {
-          return;
-        }
-
-        const hasQuestion = cleanText.includes('?') && cleanText.length >= 6;
-        const hasInterrogativePhrase =
-          /(?:est[- ]ce que|comment|pourquoi|o[uù] (?:est|sont|se trouve)|combien|qui peut|qui a|avez[- ]vous|quel|quelle|quels|quelles|savez[- ]vous|pouvez[- ]vous|y a[- ]t[- ]il|c['’]est quoi|qu['’]est[- ]ce)/i.test(
-            lower
-          );
-        const hasHelpRequest =
-          /(?:besoin d['’]aide|aidez[- ]moi|au secours|qui m['’]aide|assistance|renseignement|information svp|probl[èe]me)/i.test(
+          /^(?:bonjour|bonsoir|salut|hello|hi|hey|coucou|yo|bjr|bsr|salam|good\s+(?:morning|afternoon|evening))(?:\s+(?:tout le monde|à tous|a tous|le groupe|les amis|l['’]équipe|la famille|everyone|all))?[\s.!?,]*$/i.test(
             lower
           );
 
-        if (!hasQuestion && !hasInterrogativePhrase && !hasHelpRequest) {
-          return;
+        if (isCasualGreeting) {
+          if (!allowsGreetings) {
+            return;
+          }
+        } else {
+          const isNoise =
+            cleanText.length < 4 ||
+            /^(?:ok|d['’]?accord|merci|merci beaucoup|haha|hahaha|mdr|lol|super|cool|top|parfait|bien|yes|oui|non|c['’]est bon)[\s.!?,]*$/i.test(lower);
+
+          if (isNoise) return;
+
+          const isDirectPrivateDialogue =
+            /@\d{6,}/.test(cleanText) ||
+            /^[A-Z][a-z]+,\s+(?:tu|te|toi|vous|ta|ton)/i.test(cleanText);
+
+          if (isDirectPrivateDialogue) {
+            return;
+          }
+
+          const hasQuestion = cleanText.includes('?') && cleanText.length >= 6;
+          const hasInterrogativePhrase =
+            /(?:est[- ]ce que|comment|pourquoi|o[uù] (?:est|sont|se trouve)|combien|qui peut|qui a|avez[- ]vous|quel|quelle|quels|quelles|savez[- ]vous|pouvez[- ]vous|y a[- ]t[- ]il|c['’]est quoi|qu['’]est[- ]ce)/i.test(
+              lower
+            );
+          const hasHelpRequest =
+            /(?:besoin d['’]aide|aidez[- ]moi|au secours|qui m['’]aide|assistance|renseignement|information svp|probl[èe]me)/i.test(
+              lower
+            );
+
+          if (!hasQuestion && !hasInterrogativePhrase && !hasHelpRequest) {
+            return;
+          }
         }
 
         this.lastGroupSpontaneousReplyTime.set(groupJid, Date.now());
@@ -1594,7 +1582,7 @@ export class WhatsAppMessageHandler {
         return;
       }
 
-      let resolvedWorkspaceId = effectiveConfig.workspace_id;
+      let resolvedWorkspaceId = ingestRes.workspaceId || effectiveConfig.workspace_id;
       if (!resolvedWorkspaceId) {
         try {
           const { data: agent } = await this.supabase

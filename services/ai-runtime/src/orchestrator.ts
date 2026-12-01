@@ -1114,7 +1114,7 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
 
     // Interception stricte pour les groupes WhatsApp : si la réponse est [NO_REPLY], libérer le quota et rester silencieux
     if (cleanReply.includes('[NO_REPLY]')) {
-      const isExplicitCommand = /\b\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?)\b/i.test(incomingMessage) ||
+      const isExplicitCommand = /(?:^|\s)\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?)\b/i.test(incomingMessage) ||
         /\b(?:boost|goal)\b/i.test(incomingMessage);
 
       if (isExplicitCommand) {
