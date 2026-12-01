@@ -220,13 +220,13 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
 
   // Derived intro beat animations (desktop only)
   const useScrollChoreography = !reducedMotion && !isMobile;
-  const heroExit = useScrollChoreography ? segmentProgress(introProgress, 0.04, 0.32) : 0;
-  const beat1In = useScrollChoreography ? segmentProgress(introProgress, 0.24, 0.42) : 0;
-  const beat1Out = useScrollChoreography ? segmentProgress(introProgress, 0.54, 0.66) : 0;
+  const heroExit = useScrollChoreography ? segmentProgress(introProgress, 0.04, 0.28) : 0;
+  const beat1In = useScrollChoreography ? segmentProgress(introProgress, 0.18, 0.36) : 0;
+  const beat1Out = useScrollChoreography ? segmentProgress(introProgress, 0.52, 0.64) : 0;
   const beat1Alpha = clamp(beat1In - beat1Out, 0, 1);
 
-  const beat2In = useScrollChoreography ? segmentProgress(introProgress, 0.6, 0.76) : 0;
-  const beat2Out = useScrollChoreography ? segmentProgress(introProgress, 0.9, 1.0) : 0;
+  const beat2In = useScrollChoreography ? segmentProgress(introProgress, 0.56, 0.72) : 0;
+  const beat2Out = useScrollChoreography ? segmentProgress(introProgress, 0.88, 1.0) : 0;
   const beat2Alpha = clamp(beat2In - beat2Out, 0, 1);
 
   const bgScale = useScrollChoreography ? 1 + introProgress * 0.16 : 1;
@@ -705,11 +705,11 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               </div>
 
               {/* Real Application Framed Preview on the right */}
-              <div className="lg:col-span-5">
+              <div className="min-w-0 lg:col-span-5">
                 <div className="overflow-hidden rounded-2xl border border-white/12 bg-[#161B19] p-2 shadow-2xl">
-                  <div className="flex items-center justify-between px-3 py-2 font-mono text-[11px] text-[#8E9490]">
-                    <span className="truncate">innoica.cbservices.services/store/workspace-ethan</span>
-                    <span className="inline-flex items-center gap-1.5 text-[#6EE7B7]">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-[11px] text-[#8E9490]">
+                    <span className="min-w-0 flex-1 truncate">innoica.cbservices.services/store/workspace-ethan</span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-[#6EE7B7]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
                       Live
                     </span>
@@ -837,11 +837,11 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               ))}
             </nav>
 
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={switchLocale}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#121513]/15 px-2.5 py-1.5 font-mono text-xs text-[#121513] transition-colors hover:bg-[#121513]/5"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[#121513]/15 px-2.5 py-1.5 font-mono text-xs text-[#121513] transition-colors hover:bg-[#121513]/5"
               >
                 <Globe className="h-3.5 w-3.5" strokeWidth={1.5} />
                 {isEn ? 'FR' : 'EN'}
@@ -854,7 +854,7 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               </Link>
               <Link
                 href={isAuthenticated ? '/dashboard' : '/register'}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#121513] px-4 py-2 text-sm font-medium text-[#F3F1EB] transition-colors hover:bg-[#232825]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#121513] px-3.5 py-2 text-xs font-medium text-[#F3F1EB] transition-colors hover:bg-[#232825] sm:px-4 sm:text-sm"
               >
                 {isEn ? 'Start' : 'Démarrer'}
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -889,13 +889,26 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                     {item.label}
                   </a>
                 ))}
-                <Link
-                  href={isAuthenticated ? '/dashboard' : '/login'}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="pt-2 border-t border-[#121513]/10 text-sm text-[#5B615D]"
-                >
-                  {isAuthenticated ? (isEn ? 'Open Dashboard' : 'Ouvrir le tableau de bord') : isEn ? 'Sign in' : 'Connexion'}
-                </Link>
+                <div className="flex items-center justify-between border-t border-[#121513]/10 pt-3">
+                  <Link
+                    href={isAuthenticated ? '/dashboard' : '/login'}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-sm text-[#5B615D]"
+                  >
+                    {isAuthenticated ? (isEn ? 'Open Dashboard' : 'Ouvrir le tableau de bord') : isEn ? 'Sign in' : 'Connexion'}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      switchLocale();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#121513]/15 px-2.5 py-1 font-mono text-xs text-[#121513]"
+                  >
+                    <Globe className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    {isEn ? 'FR' : 'EN'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1344,7 +1357,7 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                       </span>
                       <span className="tabular-nums">24/7</span>
                     </div>
-                    <p className="text-sm leading-relaxed text-[#F3F1EB]">
+                    <p className="break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-[#F3F1EB]">
                       {simMode === 'ai' ? currentPersona.aiReply : currentPersona.humanReply}
                     </p>
                   </div>
