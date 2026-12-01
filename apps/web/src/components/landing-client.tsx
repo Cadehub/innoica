@@ -111,10 +111,10 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileMenuOpen]);
 
-  // Unified rAF scroll choreography controller (zero scroll-jacking, pure native scroll)
+  // Unified rAF scroll choreography controller (desktop + mobile, zero scroll-jacking, pure native scroll)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (reducedMotion || isMobile) {
+    if (reducedMotion) {
       setIntroProgress(0);
       setReelProgress(0);
       return;
@@ -148,8 +148,8 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
         }
         const nextRect = nextCard.getBoundingClientRect();
         const overlap = clamp((vh * 0.72 - nextRect.top) / (vh * 0.52), 0, 1);
-        const scale = 1 - overlap * 0.05;
-        const br = 1 - overlap * 0.1;
+        const scale = 1 - overlap * (isMobile ? 0.035 : 0.05);
+        const br = 1 - overlap * (isMobile ? 0.08 : 0.1);
         card.style.setProperty('--deck-scale', scale.toFixed(4));
         card.style.setProperty('--deck-br', br.toFixed(4));
       }
@@ -218,8 +218,8 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
     return () => io.disconnect();
   }, [reducedMotion]);
 
-  // Derived intro beat animations (desktop only)
-  const useScrollChoreography = !reducedMotion && !isMobile;
+  // Derived intro beat animations (desktop + mobile; disabled only under prefers-reduced-motion)
+  const useScrollChoreography = !reducedMotion;
   const heroExit = useScrollChoreography ? segmentProgress(introProgress, 0.04, 0.28) : 0;
   const beat1In = useScrollChoreography ? segmentProgress(introProgress, 0.18, 0.36) : 0;
   const beat1Out = useScrollChoreography ? segmentProgress(introProgress, 0.52, 0.64) : 0;
@@ -236,6 +236,16 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
   // Reel active slide (0..3)
   const scrollReelIdx = Math.min(3, Math.floor(reelProgress * 4));
   const activeReelIdx = manualReelIdx !== null && !useScrollChoreography ? manualReelIdx : scrollReelIdx;
+
+  const jumpToReelSlide = (idx: number) => {
+    setManualReelIdx(idx);
+    const reelEl = reelStageRef.current;
+    if (!reelEl || reducedMotion) return;
+    const vh = window.innerHeight || 900;
+    const scrollable = Math.max(1, reelEl.offsetHeight - vh);
+    const targetTop = reelEl.offsetTop + scrollable * (idx * 0.25 + 0.05);
+    window.scrollTo({ top: targetTop, behavior: 'smooth' });
+  };
 
   // Simulator personas
   const personas: Record<
@@ -613,15 +623,15 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
           </div>
 
           {/* Top quiet masthead inside opening stage */}
-          <div className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-6 pt-6 sm:px-8">
-            <Link href="/" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80] rounded-lg">
+          <div className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 pt-4 sm:px-8 sm:pt-6">
+            <Link href="/" className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80] rounded-lg">
               <BrandLogo tone="dark" subtitle="Agent Studio" />
             </Link>
-            <div className="flex items-center gap-4">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-4">
               <button
                 type="button"
                 onClick={switchLocale}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 font-mono text-xs text-[#D6D3CB] transition-colors hover:border-white/30 hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 font-mono text-xs text-[#D6D3CB] transition-colors hover:border-white/30 hover:text-white sm:px-3"
               >
                 <Globe className="h-3.5 w-3.5" strokeWidth={1.5} />
                 {isEn ? 'FR' : 'EN'}
@@ -634,18 +644,18 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               </Link>
               <Link
                 href={isAuthenticated ? '/dashboard' : '/register'}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#F3F1EB] px-4 py-2 text-sm font-medium text-[#0E1211] transition-colors hover:bg-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#F3F1EB] px-3.5 py-2 text-xs font-medium text-[#0E1211] transition-colors hover:bg-white sm:px-4 sm:text-sm"
               >
                 {isEn ? 'Get started' : 'Démarrer'}
-                <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+                <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={1.5} />
               </Link>
             </div>
           </div>
 
-          {/* Opening Hero Content (Fades/blurs cleanly on desktop scroll) */}
-          <div className="relative z-10 mx-auto my-auto w-full max-w-6xl px-6 py-12 sm:px-8">
+          {/* Opening Hero Content (Fades/blurs cleanly on scroll on both desktop and mobile) */}
+          <div className="relative z-10 mx-auto my-auto w-full max-w-6xl px-4 py-4 sm:px-8 sm:py-12">
             <div
-              className="grid items-center gap-10 lg:grid-cols-12"
+              className="grid items-center gap-5 sm:gap-10 lg:grid-cols-12"
               style={
                 useScrollChoreography
                   ? {
@@ -657,17 +667,17 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                   : undefined
               }
             >
-              <div className="lg:col-span-7">
-                <div className="mb-6 inline-flex items-center gap-2.5 font-mono text-xs text-[#A6ABA8]">
-                  <span className="h-2 w-2 rounded-full bg-[#4ADE80]" />
-                  <span>
+              <div className="min-w-0 lg:col-span-7">
+                <div className="mb-3 inline-flex items-center gap-2 font-mono text-[11px] text-[#A6ABA8] sm:mb-6 sm:text-xs">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#4ADE80]" />
+                  <span className="truncate">
                     {isEn
-                      ? 'Innoica Agent Studio · Online Storefront & WhatsApp AI'
-                      : 'Innoica Agent Studio · Boutique en ligne & Agent WhatsApp IA'}
+                      ? 'Innoica Agent Studio · Storefront & WhatsApp AI'
+                      : 'Innoica Agent Studio · Boutique & WhatsApp IA'}
                   </span>
                 </div>
 
-                <h1 className="animate-fade-in-up font-display text-[40px] font-semibold leading-[0.98] tracking-[-0.045em] text-[#F3F1EB] sm:text-[56px] lg:text-[68px]">
+                <h1 className="animate-fade-in-up font-display text-[28px] font-semibold leading-[1.02] tracking-[-0.04em] text-[#F3F1EB] sm:text-[52px] lg:text-[68px]">
                   {isEn ? (
                     <>
                       Your online store, driven by an{' '}
@@ -681,40 +691,40 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                   )}
                 </h1>
 
-                <p className="animate-fade-in-up animation-delay-75 mt-6 max-w-xl text-base leading-relaxed text-[#C2C6C3] sm:text-lg">
+                <p className="animate-fade-in-up animation-delay-75 mt-3 max-w-xl text-sm leading-relaxed text-[#C2C6C3] sm:mt-6 sm:text-lg">
                   {isEn
                     ? 'Launch your e-commerce storefront, sync your FCFA catalog, and let your AI agent answer voice notes, inspect photos, and take orders 24/7.'
                     : 'Lancez votre site e-commerce, synchronisez votre catalogue en FCFA et laissez votre agent IA écouter les vocaux, analyser les photos et prendre vos commandes 24h/24.'}
                 </p>
 
-                <div className="mt-8 flex flex-wrap items-center gap-4">
+                <div className="mt-5 flex flex-wrap items-center gap-3 sm:mt-8 sm:gap-4">
                   <Link
                     href={isAuthenticated ? '/dashboard' : '/register'}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#F3F1EB] px-6 py-3 text-sm font-medium text-[#0E1211] transition-colors hover:bg-white"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#F3F1EB] px-4 py-2.5 text-xs font-medium text-[#0E1211] transition-colors hover:bg-white sm:px-6 sm:py-3 sm:text-sm"
                   >
                     {isEn ? 'Create my studio' : 'Créer mon studio'}
                     <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
                   </Link>
                   <a
                     href="#scenes"
-                    className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-5 py-3 text-sm font-medium text-[#F3F1EB] transition-colors hover:border-white/35 hover:bg-white/5"
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2.5 text-xs font-medium text-[#F3F1EB] transition-colors hover:border-white/35 hover:bg-white/5 sm:px-5 sm:py-3 sm:text-sm"
                   >
-                    {isEn ? 'Explore the real app' : 'Explorer l’application réelle'}
+                    {isEn ? 'Explore the real app' : 'Explorer l’app réelle'}
                   </a>
                 </div>
               </div>
 
-              {/* Real Application Framed Preview on the right */}
+              {/* Real Application Framed Preview on the right (and compact below on mobile) */}
               <div className="min-w-0 lg:col-span-5">
-                <div className="overflow-hidden rounded-2xl border border-white/12 bg-[#161B19] p-2 shadow-2xl">
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-[11px] text-[#8E9490]">
+                <div className="overflow-hidden rounded-xl border border-white/12 bg-[#161B19] p-1.5 shadow-2xl sm:rounded-2xl sm:p-2">
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 font-mono text-[10px] text-[#8E9490] sm:px-3 sm:py-2 sm:text-[11px]">
                     <span className="min-w-0 flex-1 truncate">innoica.cbservices.services/store/workspace-ethan</span>
                     <span className="inline-flex shrink-0 items-center gap-1.5 text-[#6EE7B7]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
                       Live
                     </span>
                   </div>
-                  <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-white/10">
+                  <div className="relative aspect-[16/10] max-h-[210px] w-full overflow-hidden rounded-lg border border-white/10 sm:max-h-none sm:rounded-xl">
                     <Image
                       src="/images/app-storefront.webp"
                       alt={
@@ -732,11 +742,11 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               </div>
             </div>
 
-            {/* Desktop Scroll Narrative Beat 1 */}
+            {/* Scroll Narrative Beat 1 (Desktop & Mobile) */}
             {useScrollChoreography && (
               <div
                 aria-hidden={beat1Alpha < 0.1}
-                className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center px-5 text-center"
                 style={{
                   opacity: beat1Alpha,
                   transform: `scale(${(0.94 + beat1Alpha * 0.06).toFixed(4)})`,
@@ -744,8 +754,8 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                 }}
               >
                 <div className="max-w-4xl">
-                  <p className="mb-4 font-mono text-xs text-[#6EE7B7]">00 / 01</p>
-                  <p className="font-display text-4xl font-semibold leading-[1.02] tracking-[-0.045em] text-[#F3F1EB] sm:text-6xl">
+                  <p className="mb-3 font-mono text-xs text-[#6EE7B7]">00 / 01</p>
+                  <p className="font-display text-[28px] font-semibold leading-[1.06] tracking-[-0.04em] text-[#F3F1EB] sm:text-5xl lg:text-6xl">
                     {isEn
                       ? 'Your website. Your catalog. Your WhatsApp agent.'
                       : 'Votre site web. Votre catalogue. Votre agent WhatsApp.'}
@@ -754,11 +764,11 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               </div>
             )}
 
-            {/* Desktop Scroll Narrative Beat 2 */}
+            {/* Scroll Narrative Beat 2 (Desktop & Mobile) */}
             {useScrollChoreography && (
               <div
                 aria-hidden={beat2Alpha < 0.1}
-                className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center px-5 text-center"
                 style={{
                   opacity: beat2Alpha,
                   transform: `scale(${(0.94 + beat2Alpha * 0.06).toFixed(4)})`,
@@ -766,8 +776,8 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                 }}
               >
                 <div className="max-w-4xl">
-                  <p className="mb-4 font-mono text-xs text-[#6EE7B7]">00 / 02</p>
-                  <p className="font-display text-4xl font-semibold leading-[1.02] tracking-[-0.045em] text-[#F3F1EB] sm:text-6xl">
+                  <p className="mb-3 font-mono text-xs text-[#6EE7B7]">00 / 02</p>
+                  <p className="font-display text-[28px] font-semibold leading-[1.06] tracking-[-0.04em] text-[#F3F1EB] sm:text-5xl lg:text-6xl">
                     {isEn
                       ? 'Voice notes, photo vision, and orders 24/7. Zero QR Code.'
                       : 'Vocaux, vision photo et commandes 24h/24. Sans QR Code.'}
@@ -778,15 +788,15 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
           </div>
 
           {/* Bottom scroll cue & chapter index */}
-          <div className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-6 pb-6 font-mono text-xs text-[#8E9490] sm:px-8">
+          <div className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-4 pb-4 font-mono text-[11px] text-[#8E9490] sm:px-8 sm:pb-6 sm:text-xs">
             <a
               href="#scenes"
               className="inline-flex items-center gap-2 transition-colors hover:text-[#F3F1EB]"
             >
               <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>{isEn ? 'Scroll to explore' : 'Faire défiler pour découvrir'}</span>
+              <span>{isEn ? 'Scroll to explore' : 'Faire défiler'}</span>
             </a>
-            <span className="tabular-nums">00 / 06 — Innoica Studio</span>
+            <span className="tabular-nums">00 / 06 — Innoica</span>
           </div>
         </div>
       </section>
@@ -946,10 +956,15 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                 ref={(el) => {
                   deckCardRefs.current[idx] = el;
                 }}
-                style={{ '--deck-top': `${84 + idx * 16}px` } as React.CSSProperties}
+                style={
+                  {
+                    '--deck-top': `${84 + idx * 16}px`,
+                    '--deck-top-mobile': `${72 + idx * 10}px`,
+                  } as React.CSSProperties
+                }
                 className="innoica-deck-card overflow-hidden rounded-2xl border border-[#121513]/12 bg-[#FFFEFA] shadow-sm"
               >
-                <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-10">
+                <div className="grid gap-5 p-4 sm:gap-8 sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-10">
                   {/* Left Editorial Copy */}
                   <div className="flex flex-col justify-between lg:col-span-5">
                     <div>
@@ -1158,7 +1173,7 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                   <button
                     key={item.num}
                     type="button"
-                    onClick={() => setManualReelIdx(idx)}
+                    onClick={() => jumpToReelSlide(idx)}
                     className={`rounded-lg border px-3 py-1.5 font-mono text-xs tabular-nums transition-colors ${
                       activeReelIdx === idx
                         ? 'border-[#6EE7B7] bg-[#6EE7B7]/15 text-[#F3F1EB]'
@@ -1171,10 +1186,10 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
               </div>
             </div>
 
-            {/* Desktop Pinned Sequential Collage vs Mobile Clean Grid */}
-            <div className="relative z-10 mx-auto my-auto w-full max-w-6xl px-6 py-8 sm:px-8">
+            {/* Pinned Sequential Showcase Collage (Desktop + Mobile responsive framing) */}
+            <div className="relative z-10 mx-auto my-auto w-full max-w-6xl px-4 py-4 sm:px-8 sm:py-8">
               {useScrollChoreography ? (
-                <div className="relative mx-auto h-[420px] max-w-4xl lg:h-[470px]">
+                <div className="relative mx-auto h-[300px] max-w-4xl sm:h-[420px] lg:h-[470px]">
                   {reelItems.map((item, idx) => {
                     const segStart = idx * 0.24;
                     const segEnd = segStart + 0.22;
@@ -1182,29 +1197,32 @@ export function LandingClient({ locale, isAuthenticated }: LandingClientProps) {
                     const isActive = idx === activeReelIdx;
                     const isVisible = idx === 0 ? true : localP > 0.02;
                     const enterP = idx === 0 ? 1 : localP;
+                    const xVal = isMobile ? '0%' : item.xOffset;
+                    const yVal = isMobile ? `${(idx - 1.5) * 2}%` : item.yOffset;
+                    const rotVal = isMobile ? (idx % 2 === 0 ? '-1.1deg' : '1.1deg') : item.rot;
 
                     return (
                       <figure
                         key={item.num}
                         style={{
-                          opacity: isVisible ? (isActive ? 1 : 0.42) : 0,
-                          transform: `translate3d(${item.xOffset}, calc(${item.yOffset} + ${(1 - enterP) * 64}px), 0) scale(${(0.88 + enterP * 0.12).toFixed(4)}) rotate(${item.rot})`,
+                          opacity: isVisible ? (isActive ? 1 : 0.36) : 0,
+                          transform: `translate3d(${xVal}, calc(${yVal} + ${(1 - enterP) * (isMobile ? 42 : 64)}px), 0) scale(${(0.9 + enterP * 0.1).toFixed(4)}) rotate(${rotVal})`,
                           zIndex: isActive ? 20 : 10 + idx,
                         }}
-                        className="absolute inset-x-0 top-1/2 mx-auto w-[78%] -translate-y-1/2 overflow-hidden rounded-xl border-[5px] border-[#FFFEFA] bg-[#FFFEFA] shadow-2xl transition-opacity duration-300 will-change-transform"
+                        className="absolute inset-x-0 top-1/2 mx-auto w-[92%] -translate-y-1/2 overflow-hidden rounded-xl border-[4px] border-[#FFFEFA] bg-[#FFFEFA] shadow-2xl transition-opacity duration-300 will-change-transform sm:w-[78%] sm:border-[5px]"
                       >
                         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-md bg-zinc-100">
                           <Image
                             src={item.imageSrc}
                             alt={item.label}
                             fill
-                            sizes="(max-width: 1024px) 90vw, 680px"
+                            sizes="(max-width: 1024px) 92vw, 680px"
                             className="object-cover object-top"
                           />
                         </div>
-                        <figcaption className="flex items-center justify-between px-3 py-2 font-mono text-[11px] text-[#121513]">
-                          <span className="font-medium">{item.num} — {item.label}</span>
-                          <span className="hidden sm:inline text-[#5B615D]">{item.caption}</span>
+                        <figcaption className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-[11px] text-[#121513]">
+                          <span className="truncate font-medium">{item.num} — {item.label}</span>
+                          <span className="hidden sm:inline shrink-0 text-[#5B615D]">{item.caption}</span>
                         </figcaption>
                       </figure>
                     );
