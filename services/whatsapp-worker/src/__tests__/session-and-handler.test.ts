@@ -182,6 +182,27 @@ describe('WhatsAppSessionManager protocol reliability', () => {
 
     await manager.destroySession('agent-2');
   });
+
+  it('falls back to fetchLatestBaileysVersion when fetchLatestWaWebVersion returns isLatest: false without throwing', async () => {
+    fetchLatestWaWebVersionMock.mockResolvedValueOnce({
+      version: [2, 3000, 1043857760],
+      isLatest: false,
+      error: new Error('sw.js blocked'),
+    });
+    fetchLatestBaileysVersionMock.mockResolvedValueOnce({
+      version: [2, 3000, 1057000001],
+      isLatest: true,
+    });
+
+    const manager = new WhatsAppSessionManager(tmpDir);
+    await manager.startSession('agent-fallback', '+237600000000', { isReconnect: true });
+
+    expect(fetchLatestWaWebVersionMock).toHaveBeenCalledTimes(1);
+    expect(fetchLatestBaileysVersionMock).toHaveBeenCalledTimes(1);
+    expect(mockSocketHolder.lastConfig.version).toEqual([2, 3000, 1057000001]);
+
+    await manager.destroySession('agent-fallback');
+  });
 });
 
 describe('WhatsAppMessageHandler presence, group opt-in, greetings & slash commands', () => {
@@ -438,5 +459,100 @@ describe('WhatsAppMessageHandler presence, group opt-in, greetings & slash comma
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body);
     expect(body.incomingMessage).toContain('[Action demandée: /boost]');
+    expect(body.rawIncomingMessage).toBe('svp /boost maintenant');
+  });
+
+  it('recognizes mid-sentence /aide in mentions_only mode, rejects URL /aide, and emits [Action demandée: Salutation] for emoji greetings', async () => {
+    const handler = new WhatsAppMessageHandler('http://ai-runtime:4002');
+
+    // 1. Mid-sentence /aide -> accepted
+    supabaseMock.rpc
+      .mockResolvedValueOnce({
+        data: {
+          group_jid: '120363444444444444@g.us',
+          group_name: 'Support Group',
+          is_active: true,
+          monitor_mode: 'mentions_only',
+          keywords: [],
+          custom_instructions: '',
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          ok: true,
+          agentStatus: 'connected',
+          conversationId: 'conv-grp-3',
+          controlMode: 'ai_active',
+          workspaceId: 'ws-from-ingest',
+        },
+        error: null,
+      });
+
+    await handler.handleIncomingMessage('agent-1', {
+      key: { remoteJid: '120363444444444444@g.us', participant: '237654016097@s.whatsapp.net', id: 'GRP-AIDE-1', fromMe: false },
+      pushName: 'Member',
+      message: { conversation: 'svp /aide merci' },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const bodyAide = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(bodyAide.incomingMessage).toContain('[Action demandée: /aide]');
+    expect(bodyAide.rawIncomingMessage).toBe('svp /aide merci');
+
+    // 2. URL containing /aide -> NOT treated as slash command in mentions_only mode
+    supabaseMock.rpc.mockResolvedValueOnce({
+      data: {
+        group_jid: '120363444444444444@g.us',
+        group_name: 'Support Group',
+        is_active: true,
+        monitor_mode: 'mentions_only',
+        keywords: [],
+        custom_instructions: '',
+      },
+      error: null,
+    });
+
+    await handler.handleIncomingMessage('agent-1', {
+      key: { remoteJid: '120363444444444444@g.us', participant: '237654016097@s.whatsapp.net', id: 'GRP-URL-1', fromMe: false },
+      pushName: 'Member',
+      message: { conversation: 'Regarde https://example.com/aide' },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 3. Emoji greeting in Darling n I -> emits [Action demandée: Salutation]
+    supabaseMock.rpc
+      .mockResolvedValueOnce({
+        data: {
+          group_jid: '120363555555555555@g.us',
+          group_name: 'Darling n I',
+          is_active: true,
+          monitor_mode: 'smart_needed',
+          custom_instructions: 'Répondre à tout les messages dès que nécessaire ainsi que les salutations ',
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          ok: true,
+          agentStatus: 'connected',
+          conversationId: 'conv-grp-4',
+          controlMode: 'ai_active',
+          workspaceId: 'ws-from-ingest',
+        },
+        error: null,
+      });
+
+    await handler.handleIncomingMessage('agent-1', {
+      key: { remoteJid: '120363555555555555@g.us', participant: '237654016097@s.whatsapp.net', id: 'GRP-GREET-1', fromMe: false },
+      pushName: 'Darling',
+      message: { conversation: 'Bonjour 👋' },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const bodyGreet = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(bodyGreet.incomingMessage).toContain('[Action demandée: Salutation]');
+    expect(bodyGreet.rawIncomingMessage).toBe('Bonjour 👋');
   });
 });

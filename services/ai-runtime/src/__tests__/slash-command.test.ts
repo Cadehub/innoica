@@ -155,4 +155,91 @@ describe('AIOrchestrator slash-command [NO_REPLY] override', () => {
     expect(res.abortedReason).toBe('group_unrelated_no_reply');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('keeps [NO_REPLY] silent even when incomingMessage has the full group wrapper mentioning (/boost, /goal, aide, services)', async () => {
+    const orchestrator = new AIOrchestrator('http://wa-worker:4001');
+    const wrappedOffTopic =
+      `[Message dans le groupe WhatsApp "Darling n I" de la part de Membre (+237654016097)]\n` +
+      `On mange quoi ce soir ?\n` +
+      `[Consignes spécifiques du groupe] : Répondre à tout les messages dès que nécessaire ainsi que les salutations\n` +
+      `(Consigne: Tu réponds dans le groupe WhatsApp en citant nativement le message ci-dessus. Si le message est une commande (/boost, /goal, aide, services) ou s'adresse directement à toi, réponds avec précision et enthousiasme. Si c'est une discussion privée hors-sujet entre d'autres membres, réponds strictement [NO_REPLY]. Si tu réponds, formule une réponse concise, directe et polie en 1 à 3 phrases).`;
+
+    const res = await orchestrator.generateAndSendResponse({
+      agentId: 'agent-1',
+      conversationId: 'conv-1',
+      contactPhoneNumber: '+237654016097',
+      replyJid: '120363000000000001@g.us',
+      incomingMessage: wrappedOffTopic,
+      isGroup: true,
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.reply).toBe('[NO_REPLY]');
+    expect(res.abortedReason).toBe('group_unrelated_no_reply');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('dispatches the matching /goal and /aide fallbacks (NOT /boost) when wrapped in group prompt footer', async () => {
+    const orchestrator = new AIOrchestrator('http://wa-worker:4001');
+    const footer = `\n(Consigne: Si le message est une commande (/boost, /goal, aide, services) réponds avec enthousiasme.)`;
+
+    const goalRes = await orchestrator.generateAndSendResponse({
+      agentId: 'agent-1',
+      conversationId: 'conv-1',
+      contactPhoneNumber: '+237654016097',
+      replyJid: '120363000000000001@g.us',
+      incomingMessage: `[Message dans le groupe WhatsApp "Darling n I" de la part de Membre]\n/goal${footer}`,
+      rawIncomingMessage: '/goal',
+      isGroup: true,
+    });
+
+    expect(goalRes.success).toBe(true);
+    expect(goalRes.reply).toContain('Notre objectif');
+    expect(goalRes.reply).not.toContain('coup de boost');
+
+    const aideRes = await orchestrator.generateAndSendResponse({
+      agentId: 'agent-1',
+      conversationId: 'conv-1',
+      contactPhoneNumber: '+237654016097',
+      replyJid: '120363000000000001@g.us',
+      incomingMessage:
+        `[Message dans le groupe WhatsApp "Darling n I" de la part de Membre]\nsvp /aide\n` +
+        `[Action demandée: /aide] : Présente brièvement les commandes (/boost, /goal, /services, /tarifs)${footer}`,
+      isGroup: true,
+    });
+
+    expect(aideRes.success).toBe(true);
+    expect(aideRes.reply).toContain('Commandes disponibles');
+    expect(aideRes.reply).not.toContain('coup de boost');
+  });
+
+  it('answers allowed group greetings instead of returning [NO_REPLY] or /boost when [Action demandée: Salutation] is present', async () => {
+    const orchestrator = new AIOrchestrator('http://wa-worker:4001');
+    const wrappedGreeting =
+      `[Message dans le groupe WhatsApp "Darling n I" de la part de Darling]\n` +
+      `Bonjour\n` +
+      `[Consignes spécifiques du groupe] : Répondre à tout les messages dès que nécessaire ainsi que les salutations\n` +
+      `[Action demandée: Salutation] : Les consignes spécifiques du groupe demandent de répondre aux salutations.\n` +
+      `(Consigne: Si le message est une commande (/boost, /goal, aide, services) réponds.)`;
+
+    const res = await orchestrator.generateAndSendResponse({
+      agentId: 'agent-1',
+      conversationId: 'conv-1',
+      contactPhoneNumber: '+237654016097',
+      replyJid: '120363000000000001@g.us',
+      incomingMessage: wrappedGreeting,
+      rawIncomingMessage: 'Bonjour',
+      isGroup: true,
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.abortedReason).toBeUndefined();
+    expect(res.reply).toContain('Bonjour');
+    expect(res.reply).not.toContain('coup de boost');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Also verify Rule 7 system prompt allows [Action demandée: Salutation]
+    const systemPrompt = dispatchLLMCallMock.mock.calls[0][1].messages[0].content;
+    expect(systemPrompt).toContain('[Action demandée: Salutation]');
+  });
 });

@@ -77,12 +77,39 @@ export interface DocumentAnalysisInput {
   isStandalone?: boolean;
 }
 
+export function extractRawUserMessage(incomingMessage: string, rawIncomingMessage?: string): string {
+  if (rawIncomingMessage && rawIncomingMessage.trim()) {
+    return rawIncomingMessage.trim();
+  }
+  let text = incomingMessage || '';
+  if (text.startsWith('[Message dans le groupe WhatsApp ')) {
+    const firstNewline = text.indexOf('\n');
+    if (firstNewline !== -1) {
+      text = text.slice(firstNewline + 1);
+    }
+  }
+  const footerMarkers = [
+    '\n[Consignes spécifiques du groupe]',
+    '\n[Action demandée:',
+    '\n(Consigne:',
+  ];
+  let cutIndex = text.length;
+  for (const marker of footerMarkers) {
+    const idx = text.indexOf(marker);
+    if (idx !== -1 && idx < cutIndex) {
+      cutIndex = idx;
+    }
+  }
+  return text.slice(0, cutIndex).trim();
+}
+
 export interface GenerateResponseInput {
   agentId: string;
   conversationId: string;
   contactPhoneNumber: string;
   replyJid?: string;
   incomingMessage: string;
+  rawIncomingMessage?: string;
   incomingMessageType?: 'text' | 'audio' | 'image' | 'document';
   voiceContext?: VoiceAnalysisInput;
   imageContext?: ImageAnalysisInput;
@@ -663,9 +690,10 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
 - Si l'utilisateur envoie une simple salutation (« Bonjour », « Salut », « Hello », « Bonsoir », etc.) sans poser de question concrète, réponds de manière courtoise, chaleureuse et TRÈS COURTE (1 à 2 phrases maximum, ex: « Bonjour ! Comment puis-je vous aider aujourd'hui ? »).
 - N'étale JAMAIS spontanément l'ensemble des informations de l'entreprise (adresse, coordonnées, horaires, liste de tous les services ou catalogue) lors d'un simple bonjour ! Attends que le client pose une question spécifique.
 7. RÈGLES STRICTES DE PARTICIPATION DANS LES GROUPES WHATSAPP :
-- Si cet échange a lieu dans un groupe WhatsApp : tu ne dois répondre QUE si le message concerne directement ce qui se trouve dans ta base de connaissances <connaissances_autorisees> (y compris les formations, règles de groupe ou services) ou ton catalogue de produits/services.
+- Si cet échange a lieu dans un groupe WhatsApp : tu ne dois répondre QUE si le message concerne directement ce qui se trouve dans ta base de connaissances <connaissances_autorisees> (y compris les formations, règles de groupe ou services), ton catalogue de produits/services, OU une directive explicite indiquée dans [Consignes spécifiques du groupe] ou [Action demandée: ...].
 - Les commandes du groupe comme /boost, /goal, /aide, /services, /menu, /tarifs font partie intégrante de ton rôle : formule pour ces commandes une réponse énergique, inspirante et professionnelle présentant nos atouts et solutions (ne renvoie JAMAIS [NO_REPLY] pour ces commandes).
-- Si le message dans le groupe est une discussion générale entre membres, une plaisanterie, une salutation générale, un sujet sans rapport avec l'entreprise ou hors de ta base de connaissances autorisée : TU DOIS IMPÉRATIVEMENT RÉPONDRE UNIQUEMENT ET EXACTEMENT :
+- Si [Consignes spécifiques du groupe] ou [Action demandée: Salutation] demande explicitement de répondre aux salutations, réponds chaleureusement et brièvement en 1 à 2 phrases sans JAMAIS renvoyer [NO_REPLY].
+- Sinon, si le message dans le groupe est une discussion générale entre membres, une plaisanterie, une salutation générale non demandée, un sujet sans rapport avec l'entreprise ou hors de ta base de connaissances autorisée : TU DOIS IMPÉRATIVEMENT RÉPONDRE UNIQUEMENT ET EXACTEMENT :
 [NO_REPLY]
 - Ne renvoie rien d'autre : uniquement le mot-clé [NO_REPLY]. Le système n'enverra ainsi aucun message inutile dans le groupe pour ne pas polluer la discussion.
 - Si le message concerne bien l'entreprise ou une thématique autorisée, formule une réponse pertinente et claire (pour une question simple, 2 à 3 phrases concises ; pour une question de formation ou de recherche, structure ta réponse de façon limpide sans verbiage superflu).
@@ -1114,20 +1142,22 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
 
     // Interception stricte pour les groupes WhatsApp : si la réponse est [NO_REPLY], libérer le quota et rester silencieux
     if (cleanReply.includes('[NO_REPLY]')) {
-      const isExplicitCommand = /(?:^|\s)\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?)\b/i.test(incomingMessage) ||
-        /\b(?:boost|goal)\b/i.test(incomingMessage);
+      const userCommandText = extractRawUserMessage(incomingMessage, input.rawIncomingMessage);
+      const isExplicitCommand = /(?:^|\s)\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?)\b/i.test(userCommandText) ||
+        /\b(?:boost|goal)\b/i.test(userCommandText);
+      const isAllowedGreetingFallback = /\[Action demandée:\s*Salutation\]/i.test(incomingMessage);
 
       if (isExplicitCommand) {
         // En cas de commande explicite, ne pas laisser le bot muet même si l'LLM a renvoyé [NO_REPLY]
-        if (/boost/i.test(incomingMessage)) {
+        if (/boost/i.test(userCommandText)) {
           cleanReply = activeLanguage === 'en'
             ? "Boost your business and sales 24/7 with our tailored AI WhatsApp solutions! Contact us to accelerate your growth."
             : "Donnez un véritable coup de boost à votre activité et à vos ventes grâce à nos solutions digitales et agents WhatsApp intelligents opérationnels 24h/24 ! Contactez-nous pour propulser vos résultats.";
-        } else if (/goal/i.test(incomingMessage)) {
+        } else if (/goal/i.test(userCommandText)) {
           cleanReply = activeLanguage === 'en'
             ? "Our goal: automate customer relations, accelerate order processing, and ensure 24/7 responsiveness on WhatsApp."
             : "Notre objectif : automatiser votre relation client, traiter instantanément vos commandes et garantir une présence professionnelle 24h/24 sur WhatsApp pour maximiser votre réussite.";
-        } else if (/aide|help/i.test(incomingMessage)) {
+        } else if (/aide|help/i.test(userCommandText)) {
           cleanReply = activeLanguage === 'en'
             ? "Available group commands: /boost (growth & tips), /goal (our mission), /services (our offerings). How can I assist you today?"
             : "Commandes disponibles dans ce groupe : /boost (conseils & performance), /goal (notre mission), /services (nos offres & catalogue). Comment puis-je vous aider aujourd'hui ?";
@@ -1136,6 +1166,10 @@ RÈGLES ET DIRECTIVES OPÉRATIONNELLES INVIOLABLES :
             ? "Discover our services and automated digital solutions on WhatsApp. Feel free to ask any specific questions!"
             : "Découvrez nos services digitaux et solutions d'agents WhatsApp intelligents. N'hésitez pas à nous poser vos questions précises !";
         }
+      } else if (isAllowedGreetingFallback) {
+        cleanReply = activeLanguage === 'en'
+          ? 'Hello! How can I help you today?'
+          : "Bonjour ! Comment puis-je vous aider aujourd'hui ?";
       } else {
         await this.releaseQuota(idempotencyKey, 'group_unrelated_no_reply');
         await this.logExecution(

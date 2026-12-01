@@ -1233,7 +1233,7 @@ export class WhatsAppMessageHandler {
     const lower = cleanText.toLowerCase();
 
     // Commandes slash prioritaires (/boost, /goal, /aide, /services, etc.) et détection de mots-clés
-    const isSlashCommand = /^\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(cleanText);
+    const isSlashCommand = /(?:^|\s)\/(?:boost|goal|aide|help|services?|menu|catalogue|tarifs?|infos?|contact)\b/i.test(cleanText);
     const hasBoostOrGoal = /(?:^|\s)\/(?:boost|goal)\b/i.test(cleanText) || /\b(?:boost|goal)\b/i.test(lower);
 
     if (options?.skipAi) {
@@ -1507,6 +1507,7 @@ export class WhatsAppMessageHandler {
     }
 
     // Mode 1 : Intelligent (mode par défaut)
+    let isAllowedGroupGreeting = false;
     if (effectiveConfig.monitor_mode === 'intelligent' || effectiveConfig.monitor_mode === 'smart_needed' || !effectiveConfig.monitor_mode) {
       if (!isDirectlyAddressed && !matchedKeyword) {
         const lastSpontaneous = this.lastGroupSpontaneousReplyTime.get(groupJid) || 0;
@@ -1518,15 +1519,17 @@ export class WhatsAppMessageHandler {
           effectiveConfig.custom_instructions || ''
         );
 
+        const lowerNoEmoji = lower.replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').trim();
         const isCasualGreeting =
-          /^(?:bonjour|bonsoir|salut|hello|hi|hey|coucou|yo|bjr|bsr|salam|good\s+(?:morning|afternoon|evening))(?:\s+(?:tout le monde|à tous|a tous|le groupe|les amis|l['’]équipe|la famille|everyone|all))?[\s.!?,]*$/i.test(
-            lower
+          /^(?:bonjour|bonsoir|salut|slt|hello|hi|hey|coucou|cc|yo|bjr|bsr|salam|good\s+(?:morning|afternoon|evening))(?:\s+(?:tout le monde|à tous|a tous|le groupe|les amis|l['’]équipe|la famille|everyone|all))?[\s.!?,]*$/i.test(
+            lowerNoEmoji
           );
 
         if (isCasualGreeting) {
           if (!allowsGreetings) {
             return;
           }
+          isAllowedGroupGreeting = true;
         } else {
           const isNoise =
             cleanText.length < 4 ||
@@ -1577,6 +1580,11 @@ export class WhatsAppMessageHandler {
         return;
       }
 
+      if (ingestRes.agentStatus && ingestRes.agentStatus !== 'active' && ingestRes.agentStatus !== 'connected') {
+        console.info(`[WA-Worker] Agent ${agentId} inactif (statut: ${ingestRes.agentStatus}). Groupe ${groupJid} ignoré.`);
+        return;
+      }
+
       if (ingestRes.controlMode === 'human_takeover' || ingestRes.controlMode === 'paused') {
         console.info(`[WA-Worker] Groupe ${groupJid} en mode ${ingestRes.controlMode}. L'IA n'intervient pas.`);
         return;
@@ -1610,6 +1618,8 @@ export class WhatsAppMessageHandler {
         } else if (/services?|menu|catalogue|tarifs?/i.test(cleanText)) {
           commandContext = '\n[Action demandée: /services] : Présente de façon claire et concise nos services et offres phares selon ta base de connaissances et ton catalogue. Ne réponds JAMAIS [NO_REPLY] pour cette commande.';
         }
+      } else if (isAllowedGroupGreeting) {
+        commandContext = '\n[Action demandée: Salutation] : Les consignes spécifiques du groupe demandent de répondre aux salutations. Formule une salutation chaleureuse, polie et très courte (1 à 2 phrases). Ne réponds JAMAIS [NO_REPLY] pour cette salutation.';
       }
 
       const formattedMessage = `[Message dans le groupe WhatsApp "${effectiveConfig.group_name}" de la part de ${senderName}]\n${textContent}${customRules}${commandContext}\n(Consigne: Tu réponds dans le groupe WhatsApp en citant nativement le message ci-dessus. WhatsApp affiche déjà la citation et l'identité du membre, donc tu ne dois JAMAIS répéter son message et tu ne dois JAMAIS commencer ta réponse par son numéro de téléphone ou un @tag (ex: ne commence jamais par @237... ou un faux numéro). Si le message est une commande (/boost, /goal, aide, services) ou s'adresse directement à toi, réponds avec précision et enthousiasme. Si c'est une discussion privée hors-sujet entre d'autres membres, réponds strictement [NO_REPLY]. Si tu réponds, formule une réponse concise, directe et polie en 1 à 3 phrases).`;
@@ -1621,6 +1631,7 @@ export class WhatsAppMessageHandler {
           contactPhoneNumber: realPhoneDigits ? `+${realPhoneDigits}` : participantPhone,
           replyJid: groupJid,
           incomingMessage: formattedMessage,
+          rawIncomingMessage: textContent,
           incomingMessageType: 'text',
           idempotencyKey: `grp:${msg.key?.id || Date.now()}`,
           quotedMessageId: msg.key?.id || undefined,

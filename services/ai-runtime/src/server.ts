@@ -50,6 +50,7 @@ export function createAIRuntimeServer(
       contactPhoneNumber: string;
       replyJid?: string;
       incomingMessage: string;
+      rawIncomingMessage?: string;
       incomingMessageType?: 'text' | 'audio' | 'image' | 'document';
       voiceContext?: Record<string, unknown>;
       imageContext?: {
@@ -80,6 +81,7 @@ export function createAIRuntimeServer(
       contactPhoneNumber,
       replyJid,
       incomingMessage,
+      rawIncomingMessage,
       incomingMessageType,
       voiceContext,
       imageContext,
@@ -107,6 +109,7 @@ export function createAIRuntimeServer(
         contactPhoneNumber,
         replyJid,
         incomingMessage: incomingMessage || '',
+        ...(rawIncomingMessage !== undefined ? { rawIncomingMessage } : {}),
         ...(incomingMessageType ? { incomingMessageType } : {}),
         ...(voiceContext !== undefined ? { voiceContext: voiceContext as any } : {}),
         ...(imageContext !== undefined ? { imageContext: imageContext as any } : {}),

@@ -300,15 +300,28 @@ export class WhatsAppSessionManager {
     const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
 
     // La version par défaut embarquée dans Baileys (ex: 2.3000.1043857760) peut être rejetée par WhatsApp (405).
-    // Résoudre dynamiquement la dernière version WA Web, avec repli sûr vers fetchLatestBaileysVersion.
+    // Résoudre dynamiquement la dernière version WA Web, avec repli réel vers fetchLatestBaileysVersion
+    // lorsque fetchLatestWaWebVersion échoue (elle ne lève pas d'exception mais retourne isLatest: false).
     let version: [number, number, number] | undefined;
     try {
-      const waWeb = await fetchLatestWaWebVersion({});
-      if (waWeb?.version) version = waWeb.version;
+      const waWeb = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(8000) });
+      if (waWeb?.isLatest && waWeb?.version) {
+        version = waWeb.version;
+      } else {
+        this.logger.warn(
+          `[WA-Worker] fetchLatestWaWebVersion indisponible/obsolète (isLatest=${String(waWeb?.isLatest)}), bascule vers fetchLatestBaileysVersion...`
+        );
+      }
     } catch {
+      // Fallback ci-dessous
+    }
+
+    if (!version) {
       try {
-        const fallback = await fetchLatestBaileysVersion();
-        if (fallback?.version) version = fallback.version;
+        const fallback = await fetchLatestBaileysVersion({ signal: AbortSignal.timeout(8000) });
+        if (fallback?.version) {
+          version = fallback.version;
+        }
       } catch {
         version = undefined;
       }
