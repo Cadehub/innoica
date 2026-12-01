@@ -1,23 +1,22 @@
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
-import { Instrument_Sans, Newsreader, JetBrains_Mono } from 'next/font/google';
+import { DM_Sans, Manrope, JetBrains_Mono } from 'next/font/google';
 import { routing } from '@/i18n/routing';
 import '../globals.css';
 
-const instrumentSans = Instrument_Sans({
+const dmSans = DM_Sans({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
   variable: '--font-sans',
   display: 'swap',
 });
 
-const newsreader = Newsreader({
+const manrope = Manrope({
   subsets: ['latin'],
-  weight: ['400', '500'],
+  weight: ['500', '600'],
   variable: '--font-display',
   display: 'swap',
-  adjustFontFallback: false,
 });
 
 const jetbrainsMono = JetBrains_Mono({
@@ -49,7 +48,7 @@ export default async function LocaleLayout({
   return (
     <html
       lang={locale}
-      className={`${instrumentSans.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
+      className={`${dmSans.variable} ${manrope.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <title>Innoica Agent Studio — Sites Web, Boutiques & Agents WhatsApp Autonomes</title>
@@ -61,7 +60,7 @@ export default async function LocaleLayout({
         <link rel="icon" href="/images/innoica-logo.jpg" type="image/jpeg" />
         <link rel="apple-touch-icon" href="/images/innoica-logo.jpg" />
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#081111" />
+        <meta name="theme-color" content="#0E1211" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="INNOICA" />
