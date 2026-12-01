@@ -6,6 +6,8 @@
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   downloadMediaMessage,
   Browsers,
@@ -297,7 +299,24 @@ export class WhatsAppSessionManager {
 
     const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
 
-    this.logger.info(`[WA-Worker] Initialisation socket pour agent ${agentId} (Baileys default protocol version)`);
+    // La version par défaut embarquée dans Baileys (ex: 2.3000.1043857760) peut être rejetée par WhatsApp (405).
+    // Résoudre dynamiquement la dernière version WA Web, avec repli sûr vers fetchLatestBaileysVersion.
+    let version: [number, number, number] | undefined;
+    try {
+      const waWeb = await fetchLatestWaWebVersion({});
+      if (waWeb?.version) version = waWeb.version;
+    } catch {
+      try {
+        const fallback = await fetchLatestBaileysVersion();
+        if (fallback?.version) version = fallback.version;
+      } catch {
+        version = undefined;
+      }
+    }
+
+    this.logger.info(
+      `[WA-Worker] Initialisation socket pour agent ${agentId} (${version ? `WA Web v${version.join('.')}` : 'Baileys default protocol version'})`
+    );
 
     const baileysLogger = pino({
       level: process.env.BAILEYS_LOG_LEVEL || 'info',
@@ -310,6 +329,7 @@ export class WhatsAppSessionManager {
         : state.keys;
 
     const sock: WASocket = createSocket({
+      ...(version ? { version } : {}),
       auth: {
         creds: state.creds,
         keys: cacheableKeys,

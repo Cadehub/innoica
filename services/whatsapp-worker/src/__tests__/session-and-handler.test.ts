@@ -4,12 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 
-const { makeWASocketMock, useMultiFileAuthStateMock, supabaseMock, mockSocketHolder } = vi.hoisted(() => {
+const { makeWASocketMock, useMultiFileAuthStateMock, fetchLatestWaWebVersionMock, fetchLatestBaileysVersionMock, supabaseMock, mockSocketHolder } = vi.hoisted(() => {
   const holder: { lastConfig: any; lastSock: any } = { lastConfig: null, lastSock: null };
   return {
     mockSocketHolder: holder,
     makeWASocketMock: vi.fn(),
     useMultiFileAuthStateMock: vi.fn(),
+    fetchLatestWaWebVersionMock: vi.fn(),
+    fetchLatestBaileysVersionMock: vi.fn(),
     supabaseMock: {
       rpc: vi.fn(),
       from: vi.fn(),
@@ -41,6 +43,8 @@ function createMockSocket(config: any) {
 vi.mock('@whiskeysockets/baileys', () => ({
   default: makeWASocketMock,
   useMultiFileAuthState: useMultiFileAuthStateMock,
+  fetchLatestWaWebVersion: fetchLatestWaWebVersionMock,
+  fetchLatestBaileysVersion: fetchLatestBaileysVersionMock,
   DisconnectReason: {
     loggedOut: 401,
     restartRequired: 515,
@@ -64,6 +68,8 @@ describe('WhatsAppSessionManager protocol reliability', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     makeWASocketMock.mockImplementation((config: any) => createMockSocket(config));
+    fetchLatestWaWebVersionMock.mockResolvedValue({ version: [2, 3000, 1056653580], isLatest: true });
+    fetchLatestBaileysVersionMock.mockResolvedValue({ version: [2, 3000, 1043857760], isLatest: true });
     useMultiFileAuthStateMock.mockResolvedValue({
       state: {
         creds: { registered: true, me: { id: '237600000000@s.whatsapp.net' } },
@@ -93,7 +99,7 @@ describe('WhatsAppSessionManager protocol reliability', () => {
 
     expect(config.markOnlineOnConnect).toBe(false);
     expect(config.syncFullHistory).toBe(false);
-    expect(config.version).toBeUndefined();
+    expect(config.version).toEqual([2, 3000, 1056653580]);
     expect(config.shouldIgnoreJid('12345@newsletter')).toBe(true);
     expect(config.shouldIgnoreJid('status@broadcast')).toBe(true);
     expect(config.shouldIgnoreJid('237654016097@s.whatsapp.net')).toBe(false);
