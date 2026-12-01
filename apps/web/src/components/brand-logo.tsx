@@ -5,6 +5,7 @@ interface BrandLogoProps {
   compact?: boolean;
   subtitle?: string;
   size?: 'sm' | 'md' | 'lg';
+  tone?: 'light' | 'dark';
   className?: string;
 }
 
@@ -12,6 +13,7 @@ export function BrandLogo({
   compact = false,
   subtitle = 'Agent Studio',
   size = 'md',
+  tone = 'light',
   className = '',
 }: BrandLogoProps) {
   const sizeClasses = {
@@ -21,11 +23,14 @@ export function BrandLogo({
   }[size];
 
   const imgPx = size === 'sm' ? 24 : size === 'lg' ? 40 : 32;
+  const isDark = tone === 'dark';
 
   return (
     <div className={`flex items-center gap-2.5 min-w-0 ${className}`}>
       <div
-        className={`relative shrink-0 overflow-hidden rounded-lg bg-zinc-950 ring-1 ring-zinc-800/80 shadow-xs flex items-center justify-center ${sizeClasses}`}
+        className={`relative shrink-0 overflow-hidden rounded-lg bg-zinc-950 ring-1 ${
+          isDark ? 'ring-white/15' : 'ring-zinc-800/80'
+        } shadow-xs flex items-center justify-center ${sizeClasses}`}
       >
         <Image
           src="/images/innoica-logo.jpg"
@@ -38,10 +43,18 @@ export function BrandLogo({
       </div>
       {!compact && (
         <div className="min-w-0">
-          <div className="text-xs font-bold tracking-tight text-zinc-900 leading-none truncate">
+          <div
+            className={`text-[15px] font-semibold tracking-tight leading-none truncate transition-colors duration-150 ${
+              isDark ? 'text-[#f2ede4]' : 'text-zinc-900'
+            }`}
+          >
             INNOICA
           </div>
-          <div className="hidden sm:block text-[10px] font-medium text-zinc-500 leading-tight mt-0.5 truncate font-mono">
+          <div
+            className={`hidden sm:block text-[11px] font-normal leading-tight mt-0.5 truncate font-mono transition-colors duration-150 ${
+              isDark ? 'text-[#8a8378]' : 'text-zinc-500'
+            }`}
+          >
             {subtitle}
           </div>
         </div>
